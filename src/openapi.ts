@@ -33,7 +33,7 @@ export function setupOpenApi(app: NestExpressApplication): void {
       'Fictional company, demo data. Fixwell is a working demo; all data is made up.',
     )
     .setVersion('0.0.1')
-    .addApiKey(COMPANY_SECURITY.scheme, COMPANY_SECURITY.name)
+    .addBearerAuth(COMPANY_SECURITY.scheme, COMPANY_SECURITY.name)
     .build();
 
   app.use('/docs', addHeadMeta);

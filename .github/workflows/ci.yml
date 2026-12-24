@@ -89,7 +89,7 @@ jobs:
           count=$(docker compose exec -T db psql -U postgres -d dispatch -Atc "select count(*) from technicians")
           echo "technicians: $count"
           test "$count" = "11"
-      # Compose runs in production mode, where the development header is refused.
+      # Compose gets no public key here, so no token can be valid.
       - name: Jobs need authentication
         run: |
           code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3040/jobs)

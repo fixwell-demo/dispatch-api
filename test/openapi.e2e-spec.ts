@@ -58,14 +58,14 @@ describe('OpenAPI', () => {
       ]),
     );
     expect(document.components.securitySchemes).toEqual({
-      'demo-company': expect.objectContaining({
-        type: 'apiKey',
-        in: 'header',
-        name: 'x-demo-company',
+      bearer: expect.objectContaining({
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
       }),
     });
     expect(document.paths['/technicians']?.['get']?.security).toEqual([
-      { 'demo-company': [] },
+      { bearer: [] },
     ]);
     expect(document.paths['/health']?.['get']?.security).toBeUndefined();
     const { schemas } = document.components;
@@ -100,7 +100,7 @@ describe('OpenAPI', () => {
       'updatedAt',
     ]);
     expect(document.paths['/jobs']?.['get']?.security).toEqual([
-      { 'demo-company': [] },
+      { bearer: [] },
     ]);
   });
 
@@ -114,16 +114,16 @@ describe('OpenAPI', () => {
   });
 
   it.each([
-    ['/technicians', 'get', ['400', '401']],
-    ['/technicians', 'post', ['400', '401', '409']],
-    ['/technicians/{id}', 'get', ['400', '401', '404']],
-    ['/technicians/{id}', 'patch', ['400', '401', '404', '409']],
-    ['/jobs', 'get', ['400', '401']],
-    ['/jobs', 'post', ['400', '401', '409']],
-    ['/jobs/{id}', 'get', ['400', '401', '404']],
-    ['/jobs/{id}', 'patch', ['400', '401', '404', '409']],
-    ['/jobs/{id}/assign', 'post', ['400', '401', '404', '409']],
-    ['/jobs/{id}/status', 'post', ['400', '401', '404', '409']],
+    ['/technicians', 'get', ['400', '401', '403', '429']],
+    ['/technicians', 'post', ['400', '401', '403', '409', '429']],
+    ['/technicians/{id}', 'get', ['400', '401', '403', '404', '429']],
+    ['/technicians/{id}', 'patch', ['400', '401', '403', '404', '409', '429']],
+    ['/jobs', 'get', ['400', '401', '403', '429']],
+    ['/jobs', 'post', ['400', '401', '403', '409', '429']],
+    ['/jobs/{id}', 'get', ['400', '401', '403', '404', '429']],
+    ['/jobs/{id}', 'patch', ['400', '401', '403', '404', '409', '429']],
+    ['/jobs/{id}/assign', 'post', ['400', '401', '403', '404', '409', '429']],
+    ['/jobs/{id}/status', 'post', ['400', '401', '403', '404', '409', '429']],
   ])('documents the errors of %s %s', async (path, method, statuses) => {
     const document = (await http().get('/docs-json')).body as Document;
     const responses = document.paths[path]?.[method]?.responses ?? {};
@@ -148,6 +148,12 @@ describe('OpenAPI', () => {
       },
       error: expect.objectContaining({ type: 'string' }),
     });
+  });
+
+  it('documents that /health is rate limited', async () => {
+    const document = (await http().get('/docs-json')).body as Document;
+    const responses = document.paths['/health']?.['get']?.responses ?? {};
+    expect(responses).toHaveProperty('429');
   });
 
   it('states the technician rule of a status change', async () => {

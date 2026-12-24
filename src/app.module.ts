@@ -8,11 +8,14 @@ import { HealthModule } from './health/health.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { TechniciansModule } from './technicians/technicians.module.js';
+import { ThrottlingModule } from './throttling/throttling.module.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     PrismaModule,
+    // Before AuthModule: its guard has to run first.
+    ThrottlingModule,
     AuthModule,
     HealthModule,
     TechniciansModule,

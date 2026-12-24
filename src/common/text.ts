@@ -1,22 +1,13 @@
 import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import { isEmail, ValidateBy, type ValidationOptions } from 'class-validator';
+import { isOneLine, isVisibleLine, isWellFormed } from './single-line.js';
 
-// An unpaired surrogate. `isEmail` throws on one, and the database would store
-// it as U+FFFD. (With the `u` flag a proper pair is one character, not two.)
-const LONE_SURROGATE = /\p{Cs}/u;
-// Control characters (NUL, tab, newline) and the Unicode line separators.
-const NOT_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}]/u;
-// Something other than spaces and invisible format characters.
-const VISIBLE = /[^\p{Z}\p{Cf}]/u;
-
-export const isWellFormed = (value: string): boolean =>
-  !LONE_SURROGATE.test(value);
-
-const isOneLine = (value: string): boolean =>
-  isWellFormed(value) && !NOT_ONE_LINE.test(value);
-
-/** `@IsEmail()` that answers false, rather than throwing, on broken text. */
+/**
+ * `@IsEmail()` that answers false, rather than throwing, on broken text:
+ * `isEmail` throws on an unpaired surrogate, and the database would store one as
+ * U+FFFD.
+ */
 export function IsEmailText(options?: ValidationOptions): PropertyDecorator {
   return ValidateBy(
     {
@@ -45,11 +36,7 @@ export function IsSingleLineText(max: number): PropertyDecorator {
       name: 'isSingleLineText',
       validator: {
         validate: (value: unknown) =>
-          typeof value === 'string' &&
-          isOneLine(value) &&
-          VISIBLE.test(value) &&
-          // Characters, not UTF-16 units.
-          Array.from(value).length <= max,
+          typeof value === 'string' && isVisibleLine(value, max),
         defaultMessage: (args) =>
           `${args?.property} must be a single line of 1 to ${max} characters`,
       },

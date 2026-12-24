@@ -16,6 +16,8 @@ import {
 } from '@nestjs/swagger';
 import { ApiCompanyAuth } from '../auth/api-company-auth.js';
 import { CompanyId } from '../auth/company-id.decorator.js';
+import { RequireScopes } from '../auth/require-scopes.decorator.js';
+import { SCOPES } from '../auth/scopes.js';
 import { ApiErrorResponses } from '../common/api-error-responses.js';
 import { AtLeastOneFieldPipe } from '../common/at-least-one-field.pipe.js';
 import { ErrorDto } from '../common/error.dto.js';
@@ -28,6 +30,7 @@ import { TechniciansService } from './technicians.service.js';
 
 @ApiTags('technicians')
 @ApiCompanyAuth()
+@RequireScopes(SCOPES.read)
 @Controller('technicians')
 export class TechniciansController {
   constructor(private readonly technicians: TechniciansService) {}
@@ -53,6 +56,7 @@ export class TechniciansController {
   }
 
   @Post()
+  @RequireScopes(SCOPES.read, SCOPES.write)
   @ApiCreatedResponse({ type: TechnicianDto })
   @ApiErrorResponses(400, 409)
   create(
@@ -63,6 +67,7 @@ export class TechniciansController {
   }
 
   @Patch(':id')
+  @RequireScopes(SCOPES.read, SCOPES.write)
   @ApiOkResponse({ type: TechnicianDto })
   @ApiErrorResponses(400, 404)
   @ApiResponse({

@@ -5,9 +5,12 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Public } from '../auth/public.decorator.js';
+import { ApiErrorResponses } from '../common/api-error-responses.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ExemptOnLoopback } from '../throttling/loopback.js';
 
 @Public()
+@ApiErrorResponses(429)
 @Controller('health')
 export class HealthController {
   private readonly logger = new Logger(HealthController.name);
@@ -18,6 +21,7 @@ export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get()
+  @ExemptOnLoopback()
   async check(): Promise<{ status: 'ok'; db: 'up' }> {
     try {
       await this.prisma.$queryRaw`SELECT 1`;

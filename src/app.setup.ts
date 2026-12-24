@@ -11,6 +11,10 @@ export function configureApp(app: NestExpressApplication): void {
   const config = app.get<ConfigService<Env, true>>(ConfigService);
 
   app.disable('x-powered-by');
+  // Decides whose address is rate limited. A hop count, never `true`, which
+  // would believe whatever X-Forwarded-For the client sends.
+  const proxyHops = config.get('TRUST_PROXY_HOPS', { infer: true });
+  if (proxyHops > 0) app.set('trust proxy', proxyHops);
   app.use(helmet());
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');

@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { configureApp } from '../../src/app.setup.js';
 import { setupOpenApi } from '../../src/openapi.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
+import { signToken } from './tokens.js';
 
 /** The app wired as `main.ts` wires it. */
 export async function createTestApp(): Promise<{
@@ -23,6 +24,10 @@ export async function createTestApp(): Promise<{
 }
 
 /** The headers that make a request act for a company. */
-export function asCompany(slug: string): Record<string, string> {
-  return { 'x-demo-company': slug };
+export async function asCompany(
+  slug: string,
+  { scopes = ['dispatch:read', 'dispatch:write'] } = {},
+): Promise<Record<string, string>> {
+  const token = await signToken({ company: slug, scope: scopes.join(' ') });
+  return { authorization: `Bearer ${token}` };
 }

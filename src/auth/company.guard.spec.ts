@@ -1,18 +1,34 @@
 import { jest } from '@jest/globals';
-import { type ExecutionContext, UnauthorizedException } from '@nestjs/common';
-import type { ConfigService } from '@nestjs/config';
+import {
+  type ExecutionContext,
+  ForbiddenException,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { Env } from '../config/env.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedRequest } from './auth-context.js';
 import { CompanyGuard } from './company.guard.js';
 import { Public } from './public.decorator.js';
+import { RequireScopes } from './require-scopes.decorator.js';
+import type { TokenVerifier, VerifiedToken } from './token-verifier.js';
 
+@RequireScopes('dispatch:read')
 class Routes {
   @Public()
   open(): void {}
 
   closed(): void {}
+
+  @RequireScopes('dispatch:write')
+  write(): void {}
+}
+
+class Unscoped {
+  bare(): void {}
+
+  @RequireScopes()
+  empty(): void {}
 }
 
 const COMPANY_ID = '0193f000-0000-7000-8000-000000000001';
@@ -22,87 +38,157 @@ describe('CompanyGuard', () => {
     jest.fn<
       (args: { where: { slug: string } }) => Promise<{ id: string } | null>
     >();
+  const verify = jest.fn<(token: string) => Promise<VerifiedToken>>();
+  const setHeader = jest.fn<(name: string, value: string) => void>();
+
+  const verified = (changes: Partial<VerifiedToken> = {}): VerifiedToken => ({
+    subject: 'tester@example.com',
+    company: 'fixwell',
+    scopes: ['dispatch:read'],
+    ...changes,
+  });
 
   beforeEach(() => {
     findUnique.mockReset();
     findUnique.mockImplementation(async ({ where }) =>
       where.slug === 'fixwell' ? { id: COMPANY_ID } : null,
     );
+    verify.mockReset();
+    verify.mockImplementation(async (token) => {
+      if (token !== 'good') throw new Error('secret detail');
+      return verified();
+    });
+    setHeader.mockReset();
+    jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   const run = (
-    header: string | undefined,
-    options: { nodeEnv?: Env['NODE_ENV']; handler?: keyof Routes } = {},
+    authorization: string | string[] | undefined,
+    handler: keyof Routes = 'closed',
+    target: { type: object; method: () => void } = {
+      type: Routes,
+      method: Routes.prototype[handler],
+    },
   ) => {
-    const { handler = 'closed' } = options;
-    const nodeEnv = 'nodeEnv' in options ? options.nodeEnv : 'development';
+    const values =
+      typeof authorization === 'string' ? [authorization] : authorization;
     const request = {
-      headers: header === undefined ? {} : { 'x-demo-company': header },
+      headersDistinct: values ? { authorization: values } : {},
     } as unknown as AuthenticatedRequest;
     const context = {
-      getHandler: () => Routes.prototype[handler],
-      getClass: () => Routes,
-      switchToHttp: () => ({ getRequest: () => request }),
+      getHandler: () => target.method,
+      getClass: () => target.type,
+      switchToHttp: () => ({
+        getRequest: () => request,
+        getResponse: () => ({ setHeader }),
+      }),
     } as unknown as ExecutionContext;
     const guard = new CompanyGuard(
       new Reflector(),
-      { get: () => nodeEnv } as unknown as ConfigService<Env, true>,
+      { verify } as unknown as TokenVerifier,
       { company: { findUnique } } as unknown as PrismaService,
     );
     return { request, result: guard.canActivate(context) };
   };
 
-  it('lets a public route through without a header', async () => {
-    const { result } = run(undefined, {
-      handler: 'open',
-      nodeEnv: 'production',
-    });
-    await expect(result).resolves.toBe(true);
-    expect(findUnique).not.toHaveBeenCalled();
-  });
-
-  it('rejects everything in production, valid header or not', async () => {
-    const { request, result } = run('fixwell', { nodeEnv: 'production' });
+  const expectUnauthorized = async (result: Promise<boolean>) => {
     await expect(result).rejects.toThrow(UnauthorizedException);
-    expect(request.auth).toBeUndefined();
+    expect(setHeader).toHaveBeenCalledWith('WWW-Authenticate', 'Bearer');
+  };
+
+  it('lets a public route through without a header', async () => {
+    await expect(run(undefined, 'open').result).resolves.toBe(true);
+    expect(verify).not.toHaveBeenCalled();
     expect(findUnique).not.toHaveBeenCalled();
-  });
-
-  // An allow-list: only the two named environments take the header.
-  it.each([undefined, '', 'staging', 'Development'])(
-    'rejects the header when the environment is %j',
-    async (value) => {
-      const { result } = run('fixwell', {
-        nodeEnv: value as Env['NODE_ENV'],
-      });
-      await expect(result).rejects.toThrow(UnauthorizedException);
-    },
-  );
-
-  it('takes the header in test', async () => {
-    await expect(run('fixwell', { nodeEnv: 'test' }).result).resolves.toBe(
-      true,
-    );
   });
 
   it.each([
-    ['no', undefined],
-    ['an empty', ''],
-    ['a malformed', "'; drop"],
-    ['an upper-case', 'Fixwell'],
-    ['an over-long', 'a'.repeat(41)],
-  ])('rejects %s header without a lookup', async (_label, header) => {
-    await expect(run(header).result).rejects.toThrow(UnauthorizedException);
+    ['no header', undefined],
+    ['another scheme', 'Basic x'],
+    ['no token', 'Bearer'],
+    ['an empty token', 'Bearer '],
+    ['two words', 'Bearer good extra'],
+    ['two spaces', 'bearer  good'],
+    ['a tab', 'Bearer\tgood'],
+    ['an over-long token', `Bearer ${'a'.repeat(4097)}`],
+    ['two headers', ['Bearer good', 'Bearer good']],
+  ])('refuses %s without verifying', async (_label, header) => {
+    const { request, result } = run(header);
+    await expectUnauthorized(result);
+    expect(verify).not.toHaveBeenCalled();
     expect(findUnique).not.toHaveBeenCalled();
+    expect(request.auth).toBeUndefined();
   });
 
-  it('rejects an unknown slug', async () => {
-    await expect(run('nobody').result).rejects.toThrow(UnauthorizedException);
+  it('refuses an invalid token, logging the reason at debug only', async () => {
+    const debug = jest.spyOn(Logger.prototype, 'debug');
+    const { request, result } = run('Bearer some.bad.token');
+    await expectUnauthorized(result);
+    expect(request.auth).toBeUndefined();
+    expect(findUnique).not.toHaveBeenCalled();
+    expect(debug).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(debug.mock.calls)).not.toMatch(/some\.bad|secret/);
   });
 
-  it('puts the company id on the request for a known slug', async () => {
-    const { request, result } = run('fixwell');
+  it('refuses a valid token for an unknown company', async () => {
+    verify.mockResolvedValue(verified({ company: 'nobody' }));
+    const { request, result } = run('Bearer good');
+    await expectUnauthorized(result);
+    expect(request.auth).toBeUndefined();
+  });
+
+  it('puts the company, subject and scopes on the request', async () => {
+    const { request, result } = run('Bearer good');
     await expect(result).resolves.toBe(true);
-    expect(request.auth).toEqual({ companyId: COMPANY_ID });
+    expect(request.auth).toEqual({
+      companyId: COMPANY_ID,
+      subject: 'tester@example.com',
+      scopes: ['dispatch:read'],
+    });
+  });
+
+  // The class asks for read, the handler for write: both are needed.
+  it.each([
+    [[], 'closed'],
+    [['dispatch:write'], 'closed'],
+    [['dispatch:read'], 'write'],
+    [['dispatch:write'], 'write'],
+  ] as const)('refuses scopes %j on %s', async (scopes, handler) => {
+    verify.mockResolvedValue(verified({ scopes: [...scopes] }));
+    await expect(run('Bearer good', handler).result).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it.each(['bare', 'empty'] as const)(
+    'refuses a route that names no scope (%s)',
+    async (name) => {
+      verify.mockResolvedValue(
+        verified({ scopes: ['dispatch:read', 'dispatch:write'] }),
+      );
+      const target = { type: Unscoped, method: Unscoped.prototype[name] };
+      await expect(run('Bearer good', 'closed', target).result).rejects.toThrow(
+        ForbiddenException,
+      );
+    },
+  );
+
+  it.each(['bearer good', 'BEARER good', 'bEaReR good'])(
+    'takes the scheme in any case (%s)',
+    async (header) => {
+      await expect(run(header).result).resolves.toBe(true);
+      expect(verify).toHaveBeenCalledWith('good');
+    },
+  );
+
+  it('allows a write with both scopes', async () => {
+    verify.mockResolvedValue(
+      verified({ scopes: ['dispatch:read', 'dispatch:write'] }),
+    );
+    await expect(run('Bearer good', 'write').result).resolves.toBe(true);
   });
 });

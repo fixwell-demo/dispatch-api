@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fixwelldemo.com/contracts/dispatch-api.access-token.json",
+  "title": "Dispatch API access token claims",
+  "description": "Claims of the ES256-signed JWT that the dispatch API accepts as a bearer token.",
+  "type": "object",
+  "properties": {
+    "iss": {
+      "type": "string",
+      "description": "Issuer. Must equal the API's JWT_ISSUER, by default https://app.fixwelldemo.com."
+    },
+    "aud": {
+      "oneOf": [
+        { "type": "string" },
+        { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+      ],
+      "description": "Audience. Must be or contain the API's JWT_AUDIENCE, by default dispatch-api."
+    },
+    "exp": {
+      "type": "number",
+      "description": "Expiry, in seconds since the Unix epoch. Required. 5 seconds of clock skew are allowed."
+    },
+    "nbf": {
+      "type": "number",
+      "description": "Not valid before this time, in seconds since the Unix epoch. 5 seconds of clock skew are allowed."
+    },
+    "iat": {
+      "type": "number",
+      "description": "Time of issue, in seconds since the Unix epoch. Required. Refused when more than 24 hours ago or in the future, whatever exp says; 5 seconds of clock skew are allowed."
+    },
+    "sub": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Who the token was issued to: one line of well-formed Unicode with at least one visible character, no control characters or line separators."
+    },
+    "company": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,40}$",
+      "description": "Slug of the company whose data the token gives access to."
+    },
+    "scope": {
+      "type": "string",
+      "description": "Space-separated scopes: dispatch:read to read, dispatch:write as well to change data. Missing means none."
+    }
+  },
+  "required": ["iss", "aud", "exp", "iat", "sub", "company"],
+  "additionalProperties": true
+}

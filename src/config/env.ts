@@ -1,3 +1,5 @@
+import { createPublicKey } from 'node:crypto';
+
 const NODE_ENVS = ['development', 'test', 'production'] as const;
 
 export interface Env {
@@ -5,6 +7,16 @@ export interface Env {
   PORT: number;
   DATABASE_URL: string;
   CORS_ORIGINS: string[];
+  /** PEM. Unset means that no token verifies. */
+  JWT_PUBLIC_KEY: string | undefined;
+  JWT_ISSUER: string;
+  JWT_AUDIENCE: string;
+  /** Requests per client address. */
+  RATE_LIMIT_PER_MINUTE: number;
+  /** Of which writes. */
+  RATE_LIMIT_WRITES_PER_MINUTE: number;
+  /** Reverse proxies in front whose X-Forwarded-For entry is believed. */
+  TRUST_PROXY_HOPS: number;
 }
 
 const isNodeEnv = (value: string): value is Env['NODE_ENV'] =>
@@ -16,6 +28,23 @@ function isHttpOrigin(value: string): boolean {
   try {
     const url = new URL(value);
     return ['http:', 'https:'].includes(url.protocol) && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
+// Matched first: `createPublicKey` also takes a private key and derives from it.
+const SPKI_PEM =
+  /^-----BEGIN PUBLIC KEY-----\s+[A-Za-z0-9+/=\s]+-----END PUBLIC KEY-----$/;
+
+function isEs256PublicKey(pem: string): boolean {
+  if (!SPKI_PEM.test(pem)) return false;
+  try {
+    const key = createPublicKey(pem);
+    return (
+      key.asymmetricKeyType === 'ec' &&
+      key.asymmetricKeyDetails?.namedCurve === 'prime256v1'
+    );
   } catch {
     return false;
   }
@@ -34,17 +63,27 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     return '';
   };
 
+  const readInteger = (
+    name: keyof Env,
+    fallback: number,
+    min: number,
+    max: number,
+  ): number => {
+    const text = read(name) || String(fallback);
+    const value = Number(text);
+    if (!/^\d+$/.test(text) || value < min || value > max) {
+      errors.push(`${name} must be an integer from ${min} to ${max}`);
+    }
+    return value;
+  };
+
   // Fail closed: development behaviour has to be asked for.
   const nodeEnv = read('NODE_ENV') || 'production';
   if (!isNodeEnv(nodeEnv)) {
     errors.push(`NODE_ENV must be one of ${NODE_ENVS.join(', ')}`);
   }
 
-  const portText = read('PORT') || '3000';
-  const port = Number(portText);
-  if (!/^\d+$/.test(portText) || port < 1 || port > 65535) {
-    errors.push('PORT must be an integer from 1 to 65535');
-  }
+  const port = readInteger('PORT', 3000, 1, 65535);
 
   const databaseUrl = read('DATABASE_URL');
   if (!/^postgres(ql)?:\/\//.test(databaseUrl)) {
@@ -63,6 +102,25 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     );
   }
 
+  // A one-line .env value writes its line breaks as `\n`.
+  const publicKey = read('JWT_PUBLIC_KEY').replaceAll('\\n', '\n').trim();
+  if (publicKey && !isEs256PublicKey(publicKey)) {
+    errors.push(
+      'JWT_PUBLIC_KEY must be a PEM public key (SPKI) on curve P-256',
+    );
+  }
+  const issuer = read('JWT_ISSUER') || 'https://app.fixwelldemo.com';
+  const audience = read('JWT_AUDIENCE') || 'dispatch-api';
+
+  const perMinute = readInteger('RATE_LIMIT_PER_MINUTE', 120, 1, 100_000);
+  const writesPerMinute = readInteger(
+    'RATE_LIMIT_WRITES_PER_MINUTE',
+    30,
+    1,
+    100_000,
+  );
+  const proxyHops = readInteger('TRUST_PROXY_HOPS', 0, 0, 5);
+
   if (errors.length > 0 || !isNodeEnv(nodeEnv)) {
     throw new Error(`Invalid environment: ${errors.join('; ')}`);
   }
@@ -72,5 +130,11 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     PORT: port,
     DATABASE_URL: databaseUrl,
     CORS_ORIGINS: origins,
+    JWT_PUBLIC_KEY: publicKey || undefined,
+    JWT_ISSUER: issuer,
+    JWT_AUDIENCE: audience,
+    RATE_LIMIT_PER_MINUTE: perMinute,
+    RATE_LIMIT_WRITES_PER_MINUTE: writesPerMinute,
+    TRUST_PROXY_HOPS: proxyHops,
   };
 }

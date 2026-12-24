@@ -59,6 +59,14 @@ services:
       DATABASE_URL: postgresql://dispatch:${APP_DB_PASSWORD:-local-dev-only}@db:5432/dispatch
       PORT: 3000
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # Without a public key every protected route answers 401.
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:-}
+      JWT_ISSUER: ${JWT_ISSUER:-}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-}
+      # Empty means the defaults: 120, 30 and 0 (no proxy trusted).
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-}
+      RATE_LIMIT_WRITES_PER_MINUTE: ${RATE_LIMIT_WRITES_PER_MINUTE:-}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-}
     ports:
       - '127.0.0.1:${API_PORT:-3040}:3000'
     depends_on:

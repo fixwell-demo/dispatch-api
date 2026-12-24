@@ -29,12 +29,20 @@ interface Listed {
   offset: number;
 }
 
+type Slug = 'fixwell' | 'harbourline' | 'nobody';
+
 describe('/technicians', () => {
   let app: NestExpressApplication;
   let prisma: PrismaService;
+  let headers: Record<Slug, Record<string, string>>;
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
+    headers = {
+      fixwell: await asCompany('fixwell'),
+      harbourline: await asCompany('harbourline'),
+      nobody: await asCompany('nobody'),
+    };
   });
 
   beforeEach(async () => {
@@ -46,12 +54,12 @@ describe('/technicians', () => {
   });
 
   const http = () => request(app.getHttpServer());
-  const get = (path: string, slug = 'fixwell') =>
-    http().get(path).set(asCompany(slug));
-  const post = (body: object, slug = 'fixwell') =>
-    http().post('/technicians').set(asCompany(slug)).send(body);
-  const patch = (id: string, body: object, slug = 'fixwell') =>
-    http().patch(`/technicians/${id}`).set(asCompany(slug)).send(body);
+  const get = (path: string, slug: Slug = 'fixwell') =>
+    http().get(path).set(headers[slug]);
+  const post = (body: object, slug: Slug = 'fixwell') =>
+    http().post('/technicians').set(headers[slug]).send(body);
+  const patch = (id: string, body: object, slug: Slug = 'fixwell') =>
+    http().patch(`/technicians/${id}`).set(headers[slug]).send(body);
   const list = async (query = '') => {
     const res = await get(`/technicians${query}`);
     expect(res.status).toBe(200);
@@ -65,10 +73,7 @@ describe('/technicians', () => {
   const row = (id: string) =>
     prisma.technician.findUniqueOrThrow({ where: { id } });
   const setStatus = (jobId: string, status: string) =>
-    http()
-      .post(`/jobs/${jobId}/status`)
-      .set(asCompany('fixwell'))
-      .send({ status });
+    http().post(`/jobs/${jobId}/status`).set(headers.fixwell).send({ status });
 
   describe('GET /technicians', () => {
     it('lists only the company’s technicians, by name', async () => {
@@ -180,7 +185,7 @@ describe('/technicians', () => {
     const raw = (body: string) =>
       http()
         .post('/technicians')
-        .set(asCompany('fixwell'))
+        .set(headers.fixwell)
         .set('Content-Type', 'application/json')
         .send(body);
 
@@ -217,7 +222,7 @@ describe('/technicians', () => {
     });
 
     it('rejects a request with no body', async () => {
-      await http().post('/technicians').set(asCompany('fixwell')).expect(400);
+      await http().post('/technicians').set(headers.fixwell).expect(400);
     });
 
     it('allows an email once per company', async () => {
