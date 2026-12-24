@@ -3,33 +3,37 @@ project: dispatch-api
 entries:
   - skill: nestjs-rest-api
     title: NestJS REST API with validation, guards and OpenAPI docs
-    status: planned
-    url:
-    try:
+    status: live
+    url: https://api.fixwelldemo.com/docs
+    try: >-
+      Open the API documentation. Run POST /demo/token with {"company": "fixwell"}, press Authorize and paste the token, then run GET /jobs or GET /technicians with filters. Try POST /jobs as well: it answers 403, because demo tokens are read-only.
     source: src/
     tests: test/jobs.e2e-spec.ts
     runs: https://api.fixwelldemo.com/demo/runs?skill=nestjs-rest-api
   - skill: prisma-postgres
     title: Prisma schema, migrations and seed on PostgreSQL
-    status: planned
-    url:
-    try:
+    status: live
+    url: https://api.fixwelldemo.com/docs
+    try: >-
+      With a demo token (POST /demo/token, then Authorize), list jobs and technicians: the rows come from PostgreSQL through Prisma, seeded from fixtures and restored every night. The schema, the migration and the seed are in the source; the run log shows the applied migration and each reseed.
     source: prisma/
     tests: test/seed.e2e-spec.ts
     runs: https://api.fixwelldemo.com/demo/runs?skill=prisma-postgres
   - skill: socketio-realtime
     title: Socket.io gateway with rooms and authentication
-    status: planned
-    url:
-    try:
+    status: live
+    url: https://api.fixwelldemo.com/demo/
+    try: >-
+      Watch the technicians move on the map and their statuses change in the list. Switch between the two companies: each connection receives only its own company's events.
     source: src/tracking/
     tests: test/tracking.e2e-spec.ts
     runs: https://api.fixwelldemo.com/demo/runs?skill=socketio-realtime
   - skill: drive-time-scheduling
     title: Job scheduling that accounts for drive time
-    status: planned
-    url:
-    try:
+    status: live
+    url: https://api.fixwelldemo.com/demo/
+    try: >-
+      Under "Open jobs" choose "Propose slots" for a job: the page shows the earliest slot for each qualified technician with the drive time before it. If the list is empty, wait for the demo data to reset (under three minutes). Drive times on the demo are estimates.
     source: src/scheduling/
     tests: src/scheduling/slots.spec.ts
     runs: https://api.fixwelldemo.com/demo/runs?skill=drive-time-scheduling

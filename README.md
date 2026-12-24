@@ -16,12 +16,12 @@ and all data is made up.
 
 ## Demonstrated features
 
-| Feature | Status |
-|---|---|
-| NestJS REST API with validation, guards and OpenAPI docs | planned |
-| Prisma schema, migrations and seed on PostgreSQL | planned |
-| Socket.io gateway with rooms and authentication | planned |
-| Job scheduling that accounts for drive time | planned |
+| Feature | Status | Where to try it |
+|---|---|---|
+| NestJS REST API with validation, guards and OpenAPI docs | live | [API documentation](https://api.fixwelldemo.com/docs) |
+| Prisma schema, migrations and seed on PostgreSQL | live | [API documentation](https://api.fixwelldemo.com/docs) |
+| Socket.io gateway with rooms and authentication | live | [Demo page](https://api.fixwelldemo.com/demo/) |
+| Job scheduling that accounts for drive time | live | [Demo page](https://api.fixwelldemo.com/demo/) |
 
 `showcase.yml` lists each feature with its live address, how to try it, and where
 its source and tests are.
