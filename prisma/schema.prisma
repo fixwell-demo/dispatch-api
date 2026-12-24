@@ -9,3 +9,99 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum Trade {
+  PLUMBING
+  ELECTRICAL
+  CLEANING
+  APPLIANCE_REPAIR
+
+  @@map("trade")
+}
+
+enum TechnicianStatus {
+  AVAILABLE
+  EN_ROUTE
+  ON_JOB
+  OFF_DUTY
+
+  @@map("technician_status")
+}
+
+enum JobStatus {
+  UNASSIGNED
+  ASSIGNED
+  EN_ROUTE
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+
+  @@map("job_status")
+}
+
+model Company {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  slug      String   @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  technicians Technician[]
+  jobs        Job[]
+
+  @@map("companies")
+}
+
+model Technician {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  companyId  String           @map("company_id") @db.Uuid
+  name       String
+  email      String
+  phone      String
+  trades     Trade[]
+  status     TechnicianStatus @default(AVAILABLE)
+  lat        Float?
+  lng        Float?
+  positionAt DateTime?        @map("position_at") @db.Timestamptz(3)
+  baseLat    Float            @map("base_lat")
+  baseLng    Float            @map("base_lng")
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onUpdate: Restrict)
+  jobs    Job[]
+
+  @@unique([companyId, email])
+  // Target of the composite foreign key on jobs.
+  @@unique([id, companyId])
+  @@index([companyId, status])
+  @@map("technicians")
+}
+
+model Job {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  companyId       String    @map("company_id") @db.Uuid
+  reference       String
+  title           String
+  trade           Trade
+  customerName    String    @map("customer_name")
+  address         String
+  lat             Float
+  lng             Float
+  status          JobStatus @default(UNASSIGNED)
+  technicianId    String?   @map("technician_id") @db.Uuid
+  scheduledStart  DateTime? @map("scheduled_start") @db.Timestamptz(3)
+  durationMinutes Int       @map("duration_minutes")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  company    Company     @relation(fields: [companyId], references: [id], onUpdate: Restrict)
+  // Composite on purpose: the database refuses another company's technician.
+  // Restrict, not the default cascade: jobs must not follow a company change.
+  technician Technician? @relation(fields: [technicianId, companyId], references: [id, companyId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([companyId, reference])
+  @@index([companyId, status])
+  @@index([companyId, technicianId])
+  @@index([companyId, scheduledStart])
+  @@map("jobs")
+}

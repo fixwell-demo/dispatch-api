@@ -4,8 +4,10 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 import { configureApp } from './app.setup.js';
 import type { Env } from './config/env.js';
+import { setupOpenApi } from './openapi.js';
 
 const app = await NestFactory.create<NestExpressApplication>(AppModule);
 configureApp(app);
+setupOpenApi(app);
 const config = app.get<ConfigService<Env, true>>(ConfigService);
 await app.listen(config.get('PORT', { infer: true }), '0.0.0.0');

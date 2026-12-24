@@ -34,7 +34,8 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     return '';
   };
 
-  const nodeEnv = read('NODE_ENV') || 'development';
+  // Fail closed: development behaviour has to be asked for.
+  const nodeEnv = read('NODE_ENV') || 'production';
   if (!isNodeEnv(nodeEnv)) {
     errors.push(`NODE_ENV must be one of ${NODE_ENVS.join(', ')}`);
   }
