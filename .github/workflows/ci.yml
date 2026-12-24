@@ -13,6 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # No install analytics from dependencies (@scarf/scarf).
+  SCARF_ANALYTICS: 'false'
   # Password of the throwaway database inside a CI job; not a secret.
   CI_DB_PASSWORD: ci-only
 
@@ -59,6 +61,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run generate
+      # The role of this throwaway service is a superuser, so a second database
+      # is all Prisma Migrate needs to compare the migrations with the schema.
+      - name: Create the shadow database
+        run: docker exec ${{ job.services.postgres.id }} createdb -U dispatch dispatch_shadow
+      - name: Migrations match the schema
+        run: npm run db:check
+        env:
+          SHADOW_DATABASE_URL: postgresql://dispatch:${{ env.CI_DB_PASSWORD }}@127.0.0.1:5432/dispatch_shadow
       - run: npm run test:e2e
         env:
           DATABASE_URL: postgresql://dispatch:${{ env.CI_DB_PASSWORD }}@127.0.0.1:5432/dispatch_test
@@ -74,6 +84,22 @@ jobs:
           body=$(curl -fsS http://127.0.0.1:3040/health)
           echo "$body"
           test "$body" = '{"status":"ok","db":"up"}'
+      - name: Database is migrated and seeded
+        run: |
+          count=$(docker compose exec -T db psql -U postgres -d dispatch -Atc "select count(*) from technicians")
+          echo "technicians: $count"
+          test "$count" = "11"
+      # Compose runs in production mode, where the development header is refused.
+      - name: Jobs need authentication
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3040/jobs)
+          echo "GET /jobs: $code"
+          test "$code" = "401"
+      - name: OpenAPI document is served
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3040/docs-json)
+          echo "GET /docs-json: $code"
+          test "$code" = "200"
       - name: API container does not run as root
         run: |
           uid=$(docker compose exec -T api id -u)

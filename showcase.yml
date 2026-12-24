@@ -6,16 +6,16 @@ entries:
     status: planned
     url:
     try:
-    source:
-    tests:
+    source: src/
+    tests: test/jobs.e2e-spec.ts
     runs:
   - skill: prisma-postgres
     title: Prisma schema, migrations and seed on PostgreSQL
     status: planned
     url:
     try:
-    source:
-    tests:
+    source: prisma/
+    tests: test/seed.e2e-spec.ts
     runs:
   - skill: socketio-realtime
     title: Socket.io gateway with rooms and authentication

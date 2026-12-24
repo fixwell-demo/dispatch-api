@@ -1,4 +1,6 @@
 FROM node:22-alpine AS build
+# No install analytics from dependencies (@scarf/scarf).
+ENV SCARF_ANALYTICS=false
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -7,8 +9,14 @@ COPY prisma ./prisma
 COPY src ./src
 RUN npm run build
 
+# Tool image: the build stage (Prisma CLI, migrations and dist) without root.
+# Compose uses it to migrate and seed.
+FROM build AS tools
+ENV NODE_ENV=production CHECKPOINT_DISABLE=1
+USER node
+
 FROM node:22-alpine
-ENV NODE_ENV=production
+ENV NODE_ENV=production SCARF_ANALYTICS=false
 WORKDIR /app
 COPY package.json package-lock.json ./
 # Optional and peer packages are left out too: they would pull the Prisma CLI

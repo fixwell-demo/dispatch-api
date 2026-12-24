@@ -5,7 +5,7 @@ const DATABASE_URL = 'postgresql://dispatch:local-dev-only@localhost:5432/db';
 describe('validateEnv', () => {
   it('applies defaults', () => {
     expect(validateEnv({ DATABASE_URL })).toEqual({
-      NODE_ENV: 'development',
+      NODE_ENV: 'production',
       PORT: 3000,
       DATABASE_URL,
       CORS_ORIGINS: [],
@@ -14,7 +14,7 @@ describe('validateEnv', () => {
 
   it('treats empty NODE_ENV and PORT as unset', () => {
     const env = validateEnv({ DATABASE_URL, NODE_ENV: '', PORT: '' });
-    expect(env.NODE_ENV).toBe('development');
+    expect(env.NODE_ENV).toBe('production');
     expect(env.PORT).toBe(3000);
   });
 

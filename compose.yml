@@ -33,6 +33,25 @@ services:
       retries: 10
       start_period: 30s
 
+  # One-shot: applies the migrations, then seeds a database that has no data.
+  migrate:
+    build:
+      context: .
+      target: tools
+    logging: *logging
+    environment:
+      DATABASE_URL: postgresql://dispatch:${APP_DB_PASSWORD:-local-dev-only}@db:5432/dispatch
+    command:
+      - sh
+      - -c
+      - node_modules/.bin/prisma migrate deploy && node dist/seed/main.js --if-empty
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
   api:
     build: .
     logging: *logging
@@ -45,6 +64,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/health']
       interval: 5s
