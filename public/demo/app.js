@@ -1,5 +1,6 @@
-// The demo page: a read-only token for one company, its tracking socket, and a
-// map and lists kept up to date from the events. Everything from the server
+// The demo page: a read-only token for one company, its tracking socket, a map
+// and lists kept up to date from the events, and proposed slots for an open job.
+// Everything from the server
 // reaches the DOM as text. The token is held in a variable and nowhere else.
 import * as L from '/demo/vendor/leaflet/leaflet-src.esm.js';
 
@@ -18,6 +19,16 @@ const JOB_STATUS = {
   COMPLETED: 'Completed',
   CANCELLED: 'Cancelled',
 };
+const OPEN_STATUSES = new Set(['UNASSIGNED', 'ASSIGNED']);
+const COMING_FROM = {
+  CURRENT_POSITION: 'From current position',
+  PREVIOUS_JOB: 'After previous job',
+  BASE: 'From base',
+};
+const NO_OPEN_JOBS =
+  'No open jobs right now. The simulator assigns and starts them; new ones appear when the demo data resets.';
+const NO_LONGER_OPEN = 'This job is no longer open.';
+const NONE_FREE = 'No qualified technician is free in the next days.';
 const ACTIVITY_LENGTH = 10;
 const MAX_BACKOFF_MS = 30_000;
 const RENEW_BEFORE_MS = 60_000;
@@ -29,6 +40,15 @@ const messageElement = document.querySelector('#message');
 const resetNotice = document.querySelector('#reset-notice');
 const technicianList = document.querySelector('#technicians');
 const activityList = document.querySelector('#activity');
+const jobsTitle = document.querySelector('#jobs-title');
+const jobList = document.querySelector('#jobs');
+const jobsEmpty = document.querySelector('#jobs-empty');
+const jobsNote = document.querySelector('#jobs-note');
+const slotsBox = document.querySelector('#slots');
+const slotsMessage = document.querySelector('#slots-message');
+const proposalList = document.querySelector('#proposals');
+const estimatedNote = document.querySelector('#slots-estimated');
+const refreshButton = document.querySelector('#slots-refresh');
 const companyButtons = document.querySelectorAll('[data-company]');
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -54,6 +74,13 @@ map.getContainer().classList.add('gliding');
 /** id -> what is known about a technician, with its row and marker. */
 const technicians = new Map();
 let activity = [];
+/** id -> an unassigned or assigned job, with its row. */
+const jobs = new Map();
+let jobsLoaded = false;
+/** The id of the job whose slots are shown. */
+let chosen;
+/** Aborted as soon as its answer is no longer wanted. */
+let slotRequest;
 
 let company = 'fixwell';
 /** `{ value, expiresAt }`, the latter by this computer's clock. */
@@ -87,6 +114,8 @@ function element(tag, className, text) {
 }
 
 const time = (iso) => new Date(iso).toLocaleTimeString([], { hour12: false });
+
+const tradeName = (trade) => trade.toLowerCase().replaceAll('_', ' ');
 
 function createTechnician(id) {
   const row = element('li', '');
@@ -131,9 +160,7 @@ function show(technician) {
   }
   parts.name.textContent = data.name;
   parts.badge.textContent = status;
-  const trades = data.trades
-    .map((trade) => trade.toLowerCase().replaceAll('_', ' '))
-    .join(', ');
+  const trades = data.trades.map(tradeName).join(', ');
   parts.details.textContent = `${trades} · last update ${time(data.updatedAt)}`;
   parts.label.textContent = `${data.name.split(' ')[0]} · ${status}`;
   marker.setLatLng([data.lat, data.lng]);
@@ -216,6 +243,204 @@ function addActivity({ job, at }) {
 function clearActivity() {
   activity = [];
   showActivity();
+}
+
+function createJob(id) {
+  const row = element('li', '');
+  const reference = element('strong', 'reference');
+  const status = element('span', 'job-status');
+  const title = element('span', 'title');
+  const trade = element('span', 'details');
+  const button = element('button', 'choose', 'Propose slots');
+  button.type = 'button';
+  button.setAttribute('aria-expanded', 'false');
+  button.addEventListener('click', () => toggleSlots(id));
+  row.append(reference, status, title, trade, button);
+  return { id, row, button, parts: { reference, status, title, trade } };
+}
+
+function showJob({ data, button, parts }) {
+  parts.reference.textContent = data.reference;
+  parts.status.textContent = JOB_STATUS[data.status] ?? data.status;
+  // Not known for a job first heard of from an event.
+  parts.title.textContent = data.title ?? '';
+  parts.trade.textContent = data.trade ? tradeName(data.trade) : '';
+  button.setAttribute('aria-label', `Propose slots for ${data.reference}`);
+}
+
+const byReference = (a, b) =>
+  a.data.reference.localeCompare(b.data.reference, 'en', { numeric: true });
+
+/** Adds a row in its place, or changes it where it is, which keeps the focus. */
+function putJob(id, changes) {
+  const known = jobs.get(id);
+  const job = known ?? createJob(id);
+  job.data = { ...job.data, ...changes };
+  showJob(job);
+  if (known) return;
+  const next = [...jobs.values()]
+    .filter((other) => byReference(other, job) > 0)
+    .toSorted(byReference)[0];
+  jobs.set(id, job);
+  jobList.insertBefore(job.row, next?.row ?? null);
+}
+
+function removeJob(id) {
+  const job = jobs.get(id);
+  if (!job) return;
+  const hadFocus = job.row.contains(document.activeElement);
+  if (chosen === id) {
+    closeSlots();
+    jobsNote.textContent = NO_LONGER_OPEN;
+  }
+  job.row.remove();
+  jobs.delete(id);
+  if (hadFocus) jobsTitle.focus({ preventScroll: true });
+}
+
+function showJobsState() {
+  const text =
+    jobs.size > 0 ? '' : jobsLoaded ? NO_OPEN_JOBS : 'Waiting for jobs…';
+  if (jobsEmpty.textContent !== text) jobsEmpty.textContent = text;
+}
+
+function removeJobs() {
+  for (const id of jobs.keys()) removeJob(id);
+  jobsNote.textContent = '';
+  jobsLoaded = false;
+  showJobsState();
+}
+
+/** The open jobs of a snapshot; a chosen one that is still open stays so. */
+function applyJobs(list) {
+  const open = list.filter((job) => OPEN_STATUSES.has(job.status));
+  const ids = new Set(open.map((job) => job.id));
+  for (const id of jobs.keys()) {
+    if (!ids.has(id)) removeJob(id);
+  }
+  for (const { id, reference, title, trade, status } of open) {
+    putJob(id, { reference, title, trade, status });
+  }
+  jobsLoaded = true;
+  showJobsState();
+}
+
+function changeJob({ id, reference, status }) {
+  if (OPEN_STATUSES.has(status)) putJob(id, { reference, status });
+  else removeJob(id);
+  showJobsState();
+}
+
+function showSlots(message, failed = false) {
+  slotsMessage.textContent = message;
+  proposalList.replaceChildren();
+  estimatedNote.hidden = true;
+  refreshButton.textContent = failed ? 'Try again' : 'Refresh';
+}
+
+const utcTime = (date) => date.toISOString().slice(11, 16);
+const utcDay = (date) =>
+  date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+
+function proposalRow(slot) {
+  const start = new Date(slot.start);
+  const row = element('li', '');
+  row.append(element('strong', '', slot.technician.name));
+  if (utcDay(start) !== utcDay(new Date())) {
+    row.append(element('span', '', utcDay(start)));
+  }
+  row.append(
+    element(
+      'span',
+      '',
+      `Start ${utcTime(start)} UTC, end ${utcTime(new Date(slot.end))} UTC`,
+    ),
+    element('span', 'details', `${slot.driveMinutesBefore} min drive before`),
+    element('span', 'details', COMING_FROM[slot.comingFrom] ?? slot.comingFrom),
+  );
+  return row;
+}
+
+function showProposals({ slots, estimated }) {
+  const rows = slots.map(proposalRow);
+  showSlots(rows.length > 0 ? '' : NONE_FREE);
+  proposalList.append(...rows);
+  estimatedNote.hidden = !estimated || rows.length === 0;
+}
+
+async function newToken(signal) {
+  const fresh = await requestToken();
+  // Aborted on a change of company, whose token this would not be.
+  signal.throwIfAborted();
+  token = fresh;
+}
+
+async function requestSlots(id, signal) {
+  const ask = () =>
+    fetch(`/jobs/${encodeURIComponent(id)}/slots?limit=3`, {
+      headers: { authorization: `Bearer ${token.value}` },
+      signal,
+    });
+  if (!token) await newToken(signal);
+  const response = await ask();
+  if (response.status !== 401) return response;
+  await newToken(signal);
+  return ask();
+}
+
+async function loadSlots() {
+  slotRequest?.abort();
+  const request = new AbortController();
+  slotRequest = request;
+  const { signal } = request;
+  showSlots('Looking for free slots…');
+  try {
+    const response = await requestSlots(chosen, signal);
+    if (signal.aborted) return;
+    if (response.status === 409) {
+      showSlots(NO_LONGER_OPEN);
+    } else if (response.status === 429) {
+      showSlots('Too many requests. Try again shortly.', true);
+    } else if (!response.ok) {
+      throw new Error(`Slots request answered ${response.status}`);
+    } else {
+      const body = await response.json();
+      if (!signal.aborted) showProposals(body);
+    }
+  } catch {
+    if (!signal.aborted) showSlots('The slots could not be loaded.', true);
+  }
+}
+
+function closeSlots() {
+  slotRequest?.abort();
+  const job = jobs.get(chosen);
+  job?.button.setAttribute('aria-expanded', 'false');
+  job?.button.removeAttribute('aria-controls');
+  chosen = undefined;
+  // Nothing of one job, or one company, is left behind.
+  showSlots('');
+  slotsBox.hidden = true;
+  jobList.after(slotsBox);
+}
+
+/** One job is open at a time; choosing it again closes it. */
+function toggleSlots(id) {
+  const again = chosen === id;
+  closeSlots();
+  jobsNote.textContent = '';
+  const job = jobs.get(id);
+  if (again || !job) return;
+  chosen = id;
+  job.button.setAttribute('aria-expanded', 'true');
+  job.button.setAttribute('aria-controls', slotsBox.id);
+  job.row.append(slotsBox);
+  slotsBox.hidden = false;
+  void loadSlots();
 }
 
 class TokenRefused extends Error {
@@ -329,6 +554,7 @@ function open(mine) {
 
   on('tracking.snapshot', (snapshot) => {
     applySnapshot(snapshot);
+    applyJobs(snapshot.jobs);
     failures = 0;
     setState('live', 'Live');
   });
@@ -339,9 +565,13 @@ function open(mine) {
   on('technician.status_changed', ({ technician, at }) => {
     update(technician.id, { status: technician.status, updatedAt: at });
   });
-  on('job.status_changed', addActivity);
+  on('job.status_changed', (event) => {
+    addActivity(event);
+    changeJob(event.job);
+  });
   on('tracking.reset', () => {
     clearActivity();
+    removeJobs();
     resetNotice.hidden = false;
     clearTimeout(resetTimer);
     resetTimer = setTimeout(() => (resetNotice.hidden = true), RESET_NOTICE_MS);
@@ -379,6 +609,7 @@ function choose(next) {
     );
   }
   removeTechnicians();
+  removeJobs();
   clearActivity();
   resetNotice.hidden = true;
   setState('connecting', 'Connecting');
@@ -388,4 +619,5 @@ function choose(next) {
 for (const button of companyButtons) {
   button.addEventListener('click', () => choose(button.dataset.company));
 }
+refreshButton.addEventListener('click', () => void loadSlots());
 void connect();

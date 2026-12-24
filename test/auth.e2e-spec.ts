@@ -3,7 +3,7 @@ import request from 'supertest';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import { JOB_IDS } from '../src/seed/data.js';
 import { seed } from '../src/seed/seed.js';
-import { asCompany, createTestApp } from './helpers/app.js';
+import { asCompany, createTestApp, resetRateLimits } from './helpers/app.js';
 import { job, READS, technician, WRITES } from './helpers/routes.js';
 import {
   forgedTokens,
@@ -20,6 +20,7 @@ describe('authentication and scopes', () => {
   });
 
   beforeEach(async () => {
+    resetRateLimits(app);
     await seed(prisma);
   });
 
@@ -39,6 +40,7 @@ describe('authentication and scopes', () => {
     label: string,
     headers: Record<string, string | string[]>,
   ) => {
+    resetRateLimits(app);
     const before = await rows();
     const calls = [
       ...READS.map((path) => http().get(path).set(headers)),

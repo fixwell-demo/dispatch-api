@@ -86,6 +86,8 @@ document itself at `/docs-json`).
 | `PATCH /jobs/:id` | Change title, address, location, scheduled start or duration of an unfinished job |
 | `POST /jobs/:id/assign` | Assign or reassign a technician who has the job's trade |
 | `POST /jobs/:id/status` | Move a job on; setting off needs an available technician with the job's trade, whose status then follows the job |
+| `GET /jobs/:id/slots` | Proposed slots for a job, counting drive time (see [Scheduling](#scheduling)) |
+| `POST /jobs/:id/schedule` | Book a slot, if it still fits |
 
 Lists take `limit` (1 to 100, default 20) and `offset`. A job goes `UNASSIGNED`,
 `ASSIGNED`, `EN_ROUTE`, `IN_PROGRESS`, `COMPLETED`, and can be `CANCELLED` until
@@ -104,8 +106,10 @@ the token's company (see Authentication).
 ## Live tracking
 
 `/demo` is a page with a map of one demo company's technicians, their statuses
-and the latest job changes, updated as they happen. A switch shows the other
-company. With the Compose defaults the technicians move by themselves.
+and the latest job changes, updated as they happen. It also lists the open jobs
+and shows the proposed slots of the one you choose (read-only, see
+[Scheduling](#scheduling)). A switch shows the other company. With the Compose
+defaults the technicians move by themselves.
 
 Positions are arbitrary grid points on a real road network, not addresses of
 real people or businesses. Map tiles come from OpenStreetMap
@@ -170,6 +174,133 @@ enable it on data you want to keep. Run it on one API instance only.
 It reads the database again at least every 10 seconds, so that changes made
 through the API take effect. A round that is still running after 10 minutes is
 ended by the same reset, whatever work is left.
+
+## Scheduling
+
+The scheduler proposes when a qualified technician could do a job, counting the
+drive to it and on from it.
+
+- The working day is 08:00 to 18:00 UTC. A slot starts on a five minute step and
+  starts and ends on the same day.
+- A qualified technician belongs to the job's company, has its trade and is not
+  off duty.
+- Each gets at most one proposal, the earliest one. Proposals are sorted by
+  start, then drive time.
+- The technician needs time to drive to the job after the one before it, and to
+  drive on to the one that follows.
+- They set off from their current position when the slot is today and no job
+  ends in between, otherwise from the previous job of that day, otherwise from
+  their base. A drive that has not been made yet starts now at the earliest.
+- Work not done yet comes first, from now, one job after the other with the
+  drives between them: the job under way (a technician on the way still has the
+  drive ahead), then overdue jobs by their planned start, then assigned jobs
+  without one, by reference. It is driven to from the current position when the
+  search starts today, otherwise from the base.
+- A job planned for later takes its planned time.
+- Proposals are planned five minutes ahead, so that there is time to book one.
+  The search covers seven days.
+
+### Proposed slots
+
+`GET /jobs/{id}/slots?limit=3&after=...` needs `dispatch:read`, so a demo token
+will do. `limit` is 1 to 10 (default 3); `after` is optional, at most 30 days
+ahead. A job that is not `UNASSIGNED` or `ASSIGNED` answers 409. The route has
+[its own rate limit](#rate-limits).
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:3040/jobs/0193f000-0000-7000-8002-000000001014/slots?limit=1"
+```
+
+```json
+{
+  "job": { "id": "0193f000-0000-7000-8002-000000001014", "reference": "FW-1014" },
+  "estimated": true,
+  "slots": [
+    {
+      "technician": { "id": "0193f000-0000-7000-8001-000000000005", "name": "Jonah Penrose" },
+      "start": "2026-12-24T13:35:00.000Z",
+      "end": "2026-12-24T14:20:00.000Z",
+      "driveMinutesBefore": 3,
+      "comingFrom": "PREVIOUS_JOB"
+    }
+  ]
+}
+```
+
+`comingFrom` is `CURRENT_POSITION`, `PREVIOUS_JOB` or `BASE`. `estimated` is
+`true` when a drive time is an estimate rather than a routing server's answer.
+`slots` is empty when nobody can do the job in those days.
+
+### Booking
+
+`POST /jobs/{id}/schedule` needs `dispatch:read` and `dispatch:write`. It assigns
+and schedules the job, or moves an assigned one, and answers with the job.
+
+```sh
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"technicianId":"0193f000-0000-7000-8001-000000000006","start":"2026-12-24T13:30:00Z"}' \
+  http://127.0.0.1:3040/jobs/0193f000-0000-7000-8002-000000001020/schedule
+```
+
+```json
+{
+  "id": "0193f000-0000-7000-8002-000000001020",
+  "reference": "FW-1020",
+  "title": "Tumble dryer will not start",
+  "trade": "APPLIANCE_REPAIR",
+  "customerName": "Tobiah Renwick",
+  "address": "21 Juniper Lock, Northbay",
+  "location": { "lat": 38.266, "lng": -122.604 },
+  "status": "ASSIGNED",
+  "technician": { "id": "0193f000-0000-7000-8001-000000000006", "name": "Maren Ashby" },
+  "scheduledStart": "2026-12-24T13:30:00.000Z",
+  "durationMinutes": 60,
+  "createdAt": "2026-12-24T13:18:08.098Z",
+  "updatedAt": "2026-12-24T13:18:16.041Z"
+}
+```
+
+Booking applies the same rule as the proposals, to the data as it is at that
+moment: the job can still be scheduled, the technician is qualified and on duty,
+and the start is not past, is inside the working day and leaves time for the
+drives. Bookings for one technician are checked one at a time. A slot that no
+longer fits, or the booking the job already has, answers 409. Booking a job that
+is already assigned publishes `job.status_changed` with the status unchanged
+(`ASSIGNED`).
+
+`PATCH /jobs/{id}`, `POST /jobs/{id}/assign` and status changes are dispatcher
+overrides: they are not checked against the plan and can create overlaps, also
+when they happen at the same moment as a booking.
+
+### Drive times
+
+With `ROUTING_PROVIDER=fake`, the default, no routing server is called: the drive
+is estimated from the straight-line distance, lengthened by 30%, at 40 km/h. The
+estimate is deterministic, and the tests use it. With `ROUTING_PROVIDER=osrm`,
+`ROUTING_API_URL` points at an OSRM-compatible HTTP API.
+
+Answers are cached in memory for 24 hours; for scheduling, live positions are
+rounded to 3 decimals (about 100 metres). The estimate is used instead, marked
+`estimated` and kept for a minute, when:
+
+- the server fails, takes longer than 2 seconds from when the request is sent,
+  or sends more than 2 MB (unpacked);
+- a request has waited 5 seconds for one of the 4 sent at once;
+- there is no way between two places, for that pair only;
+- 600 calls have gone to the server in the current minute.
+
+After five failures in a row the server is left alone for a minute. A failure is
+a network error, an HTTP error without an OSRM code (or any 5xx), an answer that
+cannot be read or is too large, or a request that timed out. An answer such as
+`NoRoute`, and a wait for a turn, do not count.
+
+### With the simulator
+
+With the simulator on, a job planned for later the same day is started as soon
+as its technician is free: planned times within the day are not honoured. Jobs
+booked for a later day are left alone until that day. The periodic reseed
+replaces all data, bookings included.
 
 ## Authentication
 
@@ -241,8 +372,9 @@ and a `Retry-After` header in seconds; the client stays refused for that long, u
 to a minute. The counters live in the memory of the single API instance and start
 again when it restarts.
 
-`POST /demo/token` has its own limit of 10 a minute on top of these; the limits
-of the sockets are under [Live tracking](#connecting).
+`POST /demo/token` has its own limit of 10 a minute on top of these, and
+`GET /jobs/{id}/slots`, which may cost routing calls, one of 20 a minute; the
+limits of the sockets are under [Live tracking](#connecting).
 
 Not counted here: the OpenAPI pages and their static files (`/docs`, `/docs-json`),
 the demo page and the files under it (`/demo`, `/demo/vendor/leaflet/`),
@@ -307,6 +439,8 @@ run outside Docker. No secret is stored in this repository.
 | `SIMULATOR_ENABLED` | `true` moves the technicians and reseeds after each round; default `false` (Compose: `true`) |
 | `SIMULATOR_SPEED` | Simulated seconds per real second, 1 to 600, default `12` |
 | `SIMULATOR_TICK_MS` | Milliseconds between updates, 200 to 10000, default `1000` |
+| `ROUTING_PROVIDER` | `fake` (an estimate, no server called) or `osrm`; default `fake` |
+| `ROUTING_API_URL` | Base URL of the OSRM-compatible API; required for `osrm` |
 
 ## Deployment
 

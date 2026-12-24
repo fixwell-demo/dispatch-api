@@ -30,6 +30,6 @@ entries:
     status: planned
     url:
     try:
-    source:
-    tests:
+    source: src/scheduling/
+    tests: src/scheduling/slots.spec.ts
     runs:

@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
+import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
 import { configureApp } from '../../src/app.setup.js';
 import { setupOpenApi } from '../../src/openapi.js';
 import { PrismaService } from '../../src/prisma/prisma.service.js';
@@ -21,6 +22,14 @@ export async function createTestApp(): Promise<{
   setupOpenApi(app);
   await app.init();
   return { app, prisma: app.get(PrismaService) };
+}
+
+/**
+ * Empties every budget: for tests that share an app and, between them, ask a
+ * route with its own fixed limit more often than that allows.
+ */
+export function resetRateLimits(app: NestExpressApplication): void {
+  app.get<ThrottlerStorageService>(ThrottlerStorage).onApplicationShutdown();
 }
 
 /** The headers that make a request act for a company. */

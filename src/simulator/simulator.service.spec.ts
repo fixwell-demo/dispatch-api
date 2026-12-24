@@ -33,7 +33,7 @@ function fakes() {
     lat: FAR.lat,
     lng: FAR.lng,
     durationMinutes: 60,
-    scheduledStart: null,
+    scheduledStart: null as Date | null,
   };
   const write = () => Promise.resolve({ count: 1 });
   const db = {
@@ -172,6 +172,13 @@ describe('SimulatorService', () => {
     expect(world.changeStatus).toHaveBeenCalledWith('c1', 'j1', 'EN_ROUTE');
   });
 
+  it('leaves a job booked for a later day where it is', async () => {
+    world.job.scheduledStart = new Date(Date.now() + 2 * 86_400_000);
+    service.onApplicationBootstrap();
+    await ticks(3);
+    expect(world.changeStatus).not.toHaveBeenCalled();
+  });
+
   // Assigning does not look at the technician's status, so the simulator has to.
   it('gives no job to a technician just set off duty', async () => {
     Object.assign(world.job, { status: 'UNASSIGNED', technicianId: null });
@@ -284,6 +291,39 @@ describe('SimulatorService', () => {
     expect(events).toEqual([
       { type: 'tracking.reset', companyId: 'c1', at: expect.any(String) },
     ]);
+  });
+
+  it('waits for slow routes side by side, not one after another', async () => {
+    const ids = ['t1', 't2', 't3'];
+    // Also what the fake position write compares with.
+    world.technician.status = 'EN_ROUTE';
+    world.db.technician.findMany.mockImplementation(() =>
+      Promise.resolve(ids.map((id) => ({ ...world.technician, id }))),
+    );
+    world.db.job.findMany.mockImplementation(() =>
+      Promise.resolve(
+        ids.map((id) => ({
+          ...world.job,
+          id: `j-${id}`,
+          technicianId: id,
+          status: 'EN_ROUTE',
+        })),
+      ),
+    );
+    world.route.mockImplementation(
+      (from, to) =>
+        new Promise((resolve) => setTimeout(() => resolve([from, to]), 2000)),
+    );
+    service.onApplicationBootstrap();
+    // The tick starts after 1 s and has all three under way at once.
+    await ticks(1);
+    expect(world.route).toHaveBeenCalledTimes(3);
+    await ticks(3);
+    expect(
+      positions().map(
+        (e) => e.type === 'technician.position' && e.technician.id,
+      ),
+    ).toEqual(expect.arrayContaining(ids));
   });
 
   it('skips a tick while one runs, and waits for it on shutdown', async () => {

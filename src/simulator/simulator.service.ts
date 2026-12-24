@@ -188,21 +188,24 @@ export class SimulatorService
           });
         }
       }
-      this.state = createState(technicians, jobs, this.state);
+      this.state = createState(technicians, jobs, this.state, Date.now());
     } catch (error) {
       this.stale = true;
       throw error;
     }
   }
 
+  // Side by side: a slow planner holds the tick once, not once per technician.
   private async planRoutes(): Promise<void> {
-    for (const { id, position, activity } of this.state?.technicians ?? []) {
-      if (activity.kind !== 'travelling' || activity.path || !this.state) {
-        continue;
-      }
-      const path = await this.route(position, activity.destination);
-      this.state = withRoute(this.state, id, path);
-    }
+    await Promise.all(
+      (this.state?.technicians ?? []).map(
+        async ({ id, position, activity }) => {
+          if (activity.kind !== 'travelling' || activity.path) return;
+          const path = await this.route(position, activity.destination);
+          if (this.state) this.state = withRoute(this.state, id, path);
+        },
+      ),
+    );
   }
 
   private async route(from: LatLng, to: LatLng): Promise<LatLng[]> {

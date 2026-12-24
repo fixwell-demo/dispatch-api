@@ -7,6 +7,7 @@ import {
 import type { Request, Response } from 'express';
 import { DEMO_TOKENS } from './demo-token-limit.js';
 import { isLoopbackPeer, LOOPBACK_EXEMPT_KEY } from './loopback.js';
+import { SLOTS } from './slots-limit.js';
 
 /** Name of the stricter limit on writes. */
 export const WRITES = 'writes';
@@ -39,7 +40,7 @@ export class RateLimitGuard extends ThrottlerGuard {
   ): Promise<void> {
     // The library adds the limit's name to the header of a named limit.
     const response = context.switchToHttp().getResponse<Response>();
-    for (const name of [WRITES, DEMO_TOKENS]) {
+    for (const name of [WRITES, DEMO_TOKENS, SLOTS]) {
       response.removeHeader(`Retry-After-${name}`);
     }
     response.setHeader('Retry-After', timeToBlockExpire);

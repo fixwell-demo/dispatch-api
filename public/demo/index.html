@@ -62,6 +62,25 @@
           <h2 id="technicians-title">Technicians</h2>
           <ul id="technicians"></ul>
         </section>
+        <section class="panel" aria-labelledby="jobs-title">
+          <h2 id="jobs-title" tabindex="-1">Open jobs</h2>
+          <ul id="jobs"></ul>
+          <p id="jobs-empty" class="empty" aria-live="polite">
+            Waiting for jobs…
+          </p>
+          <p id="jobs-note" class="empty" aria-live="polite"></p>
+          <!-- Moved under the job it is about. -->
+          <div id="slots" hidden>
+            <div aria-live="polite">
+              <p id="slots-message" class="empty"></p>
+              <ol id="proposals"></ol>
+              <p id="slots-estimated" class="empty" hidden>
+                Drive times are estimates.
+              </p>
+            </div>
+            <button type="button" id="slots-refresh">Refresh</button>
+          </div>
+        </section>
         <section class="panel" aria-labelledby="activity-title">
           <h2 id="activity-title">Latest job changes</h2>
           <ol id="activity"></ol>

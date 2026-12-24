@@ -55,6 +55,8 @@ describe('OpenAPI', () => {
         '/jobs/{id}',
         '/jobs/{id}/assign',
         '/jobs/{id}/status',
+        '/jobs/{id}/slots',
+        '/jobs/{id}/schedule',
       ]),
     );
     expect(document.components.securitySchemes).toEqual({
@@ -99,6 +101,19 @@ describe('OpenAPI', () => {
       'createdAt',
       'updatedAt',
     ]);
+    expect(Object.keys(schemas['SlotListDto']?.properties ?? {})).toEqual([
+      'job',
+      'estimated',
+      'slots',
+    ]);
+    expect(Object.keys(schemas['SlotDto']?.properties ?? {})).toEqual([
+      'technician',
+      'start',
+      'end',
+      'driveMinutesBefore',
+      'comingFrom',
+    ]);
+    expect(schemas).toHaveProperty('BookSlotDto');
     expect(document.paths['/jobs']?.['get']?.security).toEqual([
       { bearer: [] },
     ]);
@@ -107,6 +122,8 @@ describe('OpenAPI', () => {
   it.each([
     ['/jobs/{id}/assign', 'post'],
     ['/jobs/{id}/status', 'post'],
+    ['/jobs/{id}/slots', 'get'],
+    ['/jobs/{id}/schedule', 'post'],
   ])('documents %s %s as answering 200', async (path, method) => {
     const document = (await http().get('/docs-json')).body as Document;
     const responses = document.paths[path]?.[method]?.responses ?? {};
@@ -124,6 +141,8 @@ describe('OpenAPI', () => {
     ['/jobs/{id}', 'patch', ['400', '401', '403', '404', '409', '429']],
     ['/jobs/{id}/assign', 'post', ['400', '401', '403', '404', '409', '429']],
     ['/jobs/{id}/status', 'post', ['400', '401', '403', '404', '409', '429']],
+    ['/jobs/{id}/slots', 'get', ['400', '401', '403', '404', '409', '429']],
+    ['/jobs/{id}/schedule', 'post', ['400', '401', '403', '404', '409', '429']],
   ])('documents the errors of %s %s', async (path, method, statuses) => {
     const document = (await http().get('/docs-json')).body as Document;
     const responses = document.paths[path]?.[method]?.responses ?? {};
@@ -164,6 +183,14 @@ describe('OpenAPI', () => {
     expect(operation?.responses['409']?.description).toContain(
       'technician is not available',
     );
+  });
+
+  it('says that assigning does not check the schedule', async () => {
+    const document = (await http().get('/docs-json')).body as Document;
+    const description =
+      document.paths['/jobs/{id}/assign']?.['post']?.description;
+    expect(description).toContain('does not check');
+    expect(description).toContain('POST /jobs/{id}/schedule');
   });
 
   // The global policy allows scripts from this origin only, so the page must

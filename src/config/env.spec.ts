@@ -22,6 +22,58 @@ describe('validateEnv', () => {
       SIMULATOR_ENABLED: false,
       SIMULATOR_SPEED: 12,
       SIMULATOR_TICK_MS: 1000,
+      ROUTING_PROVIDER: 'fake',
+    });
+  });
+
+  describe('routing', () => {
+    const osrm = (ROUTING_API_URL: string) =>
+      validateEnv({
+        DATABASE_URL,
+        ROUTING_PROVIDER: 'osrm',
+        ROUTING_API_URL,
+      });
+
+    it.each(['', 'fake'])('reads ROUTING_PROVIDER=%j as fake', (value) => {
+      const env = validateEnv({
+        DATABASE_URL,
+        ROUTING_PROVIDER: value,
+        ROUTING_API_URL: 'ignored',
+      });
+      expect(env.ROUTING_PROVIDER).toBe('fake');
+      expect(env.ROUTING_API_URL).toBeUndefined();
+    });
+
+    it('refuses another provider', () => {
+      expect(() =>
+        validateEnv({ DATABASE_URL, ROUTING_PROVIDER: 'google' }),
+      ).toThrow('ROUTING_PROVIDER');
+    });
+
+    it.each(['http://127.0.0.1:5000', 'https://routing.example/osrm/'])(
+      'takes %s for osrm',
+      (url) => {
+        expect(osrm(url)).toMatchObject({
+          ROUTING_PROVIDER: 'osrm',
+          ROUTING_API_URL: url,
+        });
+      },
+    );
+
+    it.each([
+      '',
+      'routing.example',
+      'ftp://routing.example',
+      'http://user:local-dev-only@routing.example',
+      'http://user@routing.example',
+      'http://routing.example/?key=local-dev-only',
+      'http://routing.example/?',
+      'http://routing.example/#part',
+    ])('refuses %j for osrm, naming only the variable', (url) => {
+      expect(() => osrm(url)).toThrow(
+        /^Invalid environment: ROUTING_API_URL must be [^@]*$/,
+      );
+      expect(() => osrm(url)).not.toThrow(/routing\.example|local-dev-only/);
     });
   });
 

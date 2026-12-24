@@ -314,6 +314,77 @@ main {
   font-size: 0.875rem;
 }
 
+#jobs > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.625rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+#jobs .job-status {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+#jobs .title,
+#jobs > li > .details {
+  grid-column: 1 / 3;
+  overflow-wrap: anywhere;
+}
+
+#jobs .choose {
+  grid-column: 3;
+  grid-row: 1 / 4;
+}
+
+#jobs .choose::after {
+  content: ' ▾';
+}
+
+#jobs .choose[aria-expanded='true'] {
+  background: var(--accent);
+  color: #fff;
+}
+
+#jobs .choose[aria-expanded='true']::after {
+  content: ' ▴';
+}
+
+.choose,
+#slots-refresh {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+#slots {
+  grid-column: 1 / -1;
+  padding-top: 0.5rem;
+}
+
+#proposals li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 0.5rem;
+  padding-left: 0.625rem;
+  border-left: 3px solid var(--line);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+#proposals .details {
+  grid-column: auto;
+}
+
 .empty {
   color: var(--muted);
   font-size: 0.875rem;

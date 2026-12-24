@@ -84,6 +84,10 @@ export class JobsController {
   @Post(':id/assign')
   @RequireScopes(SCOPES.read, SCOPES.write)
   @HttpCode(200)
+  @ApiOperation({
+    description:
+      'A dispatcher override: it does not check the technician’s schedule, which `POST /jobs/{id}/schedule` does.',
+  })
   @ApiOkResponse({ type: JobDto })
   @ApiErrorResponses(400, 404, 409)
   assign(
