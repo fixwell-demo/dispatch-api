@@ -1,0 +1,35 @@
+# Read by the hub: one entry per feature this project demonstrates.
+project: dispatch-api
+entries:
+  - skill: nestjs-rest-api
+    title: NestJS REST API with validation, guards and OpenAPI docs
+    status: planned
+    url:
+    try:
+    source:
+    tests:
+    runs:
+  - skill: prisma-postgres
+    title: Prisma schema, migrations and seed on PostgreSQL
+    status: planned
+    url:
+    try:
+    source:
+    tests:
+    runs:
+  - skill: socketio-realtime
+    title: Socket.io gateway with rooms and authentication
+    status: planned
+    url:
+    try:
+    source:
+    tests:
+    runs:
+  - skill: drive-time-scheduling
+    title: Job scheduling that accounts for drive time
+    status: planned
+    url:
+    try:
+    source:
+    tests:
+    runs:
