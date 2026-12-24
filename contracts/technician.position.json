@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.fixwelldemo.com/contracts/technician.position.json",
+  "title": "technician.position",
+  "description": "Where a technician of the client's company is now. Sent on the Socket.IO namespace /tracking.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["technician", "at"],
+  "properties": {
+    "technician": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "lat", "lng"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "status": {
+          "enum": ["AVAILABLE", "EN_ROUTE", "ON_JOB", "OFF_DUTY"]
+        },
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lng": { "type": "number", "minimum": -180, "maximum": 180 }
+      }
+    },
+    "at": { "type": "string", "format": "date-time" }
+  }
+}

@@ -22,8 +22,8 @@ entries:
     status: planned
     url:
     try:
-    source:
-    tests:
+    source: src/tracking/
+    tests: test/tracking.e2e-spec.ts
     runs:
   - skill: drive-time-scheduling
     title: Job scheduling that accounts for drive time

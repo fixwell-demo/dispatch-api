@@ -50,6 +50,7 @@ describe('RateLimitGuard', () => {
     await guard.onModuleInit();
     const response = { header() {}, setHeader() {}, removeHeader() {} };
     const context = {
+      getType: () => 'http',
       getHandler: () => controller.prototype.check,
       getClass: () => controller,
       switchToHttp: () => ({
@@ -59,6 +60,22 @@ describe('RateLimitGuard', () => {
     } as unknown as ExecutionContext;
     return { run: () => guard.canActivate(context), storage };
   };
+
+  // The request and response of a socket are not the HTTP ones it reads.
+  it.each(['ws', 'rpc'])('leaves a %s context alone', async (type) => {
+    const storage = new ThrottlerStorageService();
+    const guard = new RateLimitGuard(
+      [{ ttl: 60_000, limit: 1 }],
+      storage,
+      new Reflector(),
+    );
+    await guard.onModuleInit();
+    const context = { getType: () => type } as unknown as ExecutionContext;
+    for (let i = 0; i < 3; i++) {
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+    }
+    storage.onApplicationShutdown();
+  });
 
   it('never limits the health check for a loopback peer', async () => {
     const { run, storage } = await limitOfOne(

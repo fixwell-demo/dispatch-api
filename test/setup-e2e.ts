@@ -9,3 +9,11 @@ process.env['JWT_AUDIENCE'] = '';
 process.env['RATE_LIMIT_PER_MINUTE'] = '100000';
 process.env['RATE_LIMIT_WRITES_PER_MINUTE'] = '100000';
 process.env['TRUST_PROXY_HOPS'] = '';
+// The tracking and demo token tests turn demo tokens on themselves.
+process.env['DEMO_TOKENS_ENABLED'] = '';
+process.env['DEMO_COMPANIES'] = '';
+process.env['WS_MAX_CONNECTIONS_PER_IP'] = '';
+// Off, so that nothing moves under the other tests.
+process.env['SIMULATOR_ENABLED'] = '';
+process.env['SIMULATOR_SPEED'] = '';
+process.env['SIMULATOR_TICK_MS'] = '';

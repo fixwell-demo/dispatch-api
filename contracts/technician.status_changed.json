@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.fixwelldemo.com/contracts/technician.status_changed.json",
+  "title": "technician.status_changed",
+  "description": "A technician of the client's company changed status. Sent on the Socket.IO namespace /tracking.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["technician", "at"],
+  "properties": {
+    "technician": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "status": {
+          "enum": ["AVAILABLE", "EN_ROUTE", "ON_JOB", "OFF_DUTY"]
+        }
+      }
+    },
+    "at": { "type": "string", "format": "date-time" }
+  }
+}

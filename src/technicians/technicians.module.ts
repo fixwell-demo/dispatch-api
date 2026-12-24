@@ -5,5 +5,6 @@ import { TechniciansService } from './technicians.service.js';
 @Module({
   controllers: [TechniciansController],
   providers: [TechniciansService],
+  exports: [TechniciansService],
 })
 export class TechniciansModule {}

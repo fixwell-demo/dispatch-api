@@ -112,3 +112,26 @@ jobs:
         run: docker compose logs
       - if: always()
         run: docker compose down -v
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: docker compose up -d --build --wait
+      - run: npm run test:browser
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: demo-page-screenshots
+          path: test-results/screenshots/
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v

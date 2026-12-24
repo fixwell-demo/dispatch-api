@@ -4,6 +4,11 @@ import { APP_GUARD } from '@nestjs/core';
 import { minutes, ThrottlerModule } from '@nestjs/throttler';
 import type { Request } from 'express';
 import type { Env } from '../config/env.js';
+import {
+  DEMO_TOKEN_LIMIT_KEY,
+  DEMO_TOKENS,
+  DEMO_TOKENS_PER_MINUTE,
+} from './demo-token-limit.js';
 import { RateLimitGuard, WRITES } from './rate-limit.guard.js';
 
 // By method, so that a new write route cannot be left out by mistake.
@@ -12,8 +17,8 @@ const isRead = (context: ExecutionContext): boolean =>
   READ_METHODS.has(context.switchToHttp().getRequest<Request>().method);
 
 /**
- * Per client address, counted in memory: one budget for all requests and a
- * smaller one for writes. Import before `AuthModule`: global guards run in the
+ * Per client address, counted in memory: one budget for all requests, a smaller
+ * one for writes and one for demo tokens. Import before `AuthModule`: global guards run in the
  * order of registration, and failed authentication has to be counted.
  */
 @Module({
@@ -34,6 +39,16 @@ const isRead = (context: ExecutionContext): boolean =>
             ttl: minutes(1),
             limit: config.get('RATE_LIMIT_WRITES_PER_MINUTE', { infer: true }),
             skipIf: isRead,
+          },
+          {
+            name: DEMO_TOKENS,
+            ttl: minutes(1),
+            limit: DEMO_TOKENS_PER_MINUTE,
+            skipIf: (context) =>
+              Reflect.getMetadata(
+                DEMO_TOKEN_LIMIT_KEY,
+                context.getHandler(),
+              ) !== true,
           },
         ],
       }),

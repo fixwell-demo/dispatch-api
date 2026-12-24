@@ -8,33 +8,19 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Response } from 'express';
-import { errors } from 'jose';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedRequest } from './auth-context.js';
 import { IS_PUBLIC_KEY } from './public.decorator.js';
 import { REQUIRED_SCOPES_KEY } from './require-scopes.decorator.js';
 import {
   MAX_TOKEN_LENGTH,
-  TokenRejected,
+  reasonFor,
   TokenVerifier,
   type VerifiedToken,
 } from './token-verifier.js';
 
 // Auth scheme names are case-insensitive.
 const BEARER = /^Bearer ([^\s]+)$/i;
-
-// Library messages can quote the token's header, so only the code is kept.
-function reasonFor(error: unknown): string {
-  if (error instanceof TokenRejected) return error.message;
-  if (
-    error instanceof errors.JWTClaimValidationFailed ||
-    error instanceof errors.JWTExpired
-  ) {
-    return `${error.code} (${error.claim})`;
-  }
-  if (error instanceof errors.JOSEError) return error.code;
-  return error instanceof Error ? error.name : 'unknown error';
-}
 
 /**
  * Every route that is not `@Public()` needs a valid access token. Its company
@@ -52,6 +38,8 @@ export class CompanyGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    // Sockets are authenticated by their gateway, in the handshake.
+    if (context.getType() !== 'http') return true;
     const targets = [context.getHandler(), context.getClass()];
     const isPublic = this.reflector.getAllAndOverride<boolean | undefined>(
       IS_PUBLIC_KEY,

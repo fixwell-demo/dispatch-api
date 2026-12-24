@@ -45,6 +45,7 @@ describe('CompanyGuard', () => {
     subject: 'tester@example.com',
     company: 'fixwell',
     scopes: ['dispatch:read'],
+    expiresAt: new Date(Date.now() + 60_000),
     ...changes,
   });
 
@@ -80,6 +81,7 @@ describe('CompanyGuard', () => {
       headersDistinct: values ? { authorization: values } : {},
     } as unknown as AuthenticatedRequest;
     const context = {
+      getType: () => 'http',
       getHandler: () => target.method,
       getClass: () => target.type,
       switchToHttp: () => ({
@@ -99,6 +101,17 @@ describe('CompanyGuard', () => {
     await expect(result).rejects.toThrow(UnauthorizedException);
     expect(setHeader).toHaveBeenCalledWith('WWW-Authenticate', 'Bearer');
   };
+
+  it.each(['ws', 'rpc'])('leaves a %s context alone', async (type) => {
+    const context = { getType: () => type } as unknown as ExecutionContext;
+    const guard = new CompanyGuard(
+      new Reflector(),
+      { verify } as unknown as TokenVerifier,
+      { company: { findUnique } } as unknown as PrismaService,
+    );
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(verify).not.toHaveBeenCalled();
+  });
 
   it('lets a public route through without a header', async () => {
     await expect(run(undefined, 'open').result).resolves.toBe(true);

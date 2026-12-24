@@ -23,6 +23,8 @@ COPY package.json package-lock.json ./
 # and its dependency tree in as optional peers of @prisma/client.
 RUN npm ci --omit=dev --omit=optional --omit=peer && npm cache clean --force
 COPY --from=build /app/dist ./dist
+# The demo page, served as it is.
+COPY public ./public
 USER node
 EXPOSE 3000
 CMD ["node", "dist/main.js"]

@@ -23,3 +23,7 @@ coverage/
 
 # Prisma client
 src/generated/
+
+# Browser test output, screenshots included
+test-results/
+playwright-report/

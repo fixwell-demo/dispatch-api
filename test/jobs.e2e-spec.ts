@@ -1,6 +1,8 @@
 import { setTimeout } from 'node:timers/promises';
+import { ConflictException } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request, { type Response } from 'supertest';
+import { JobsService } from '../src/jobs/jobs.service.js';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import { FIXWELL_ID, JOB_IDS, JOBS, TECHNICIAN_IDS } from '../src/seed/data.js';
 import { seed } from '../src/seed/seed.js';
@@ -339,6 +341,24 @@ describe('/jobs', () => {
   });
 
   describe('POST /jobs/:id/assign', () => {
+    // What the simulator asks for: somebody else's assignment stays.
+    it('can be told to take unassigned jobs only', async () => {
+      const jobs = app.get(JobsService);
+      const before = await jobRow(own.assigned);
+      await expect(
+        jobs.assign(FIXWELL_ID, own.assigned, tech.plumberAppliance, {
+          onlyIfUnassigned: true,
+        }),
+      ).rejects.toThrow(ConflictException);
+      await expect(jobRow(own.assigned)).resolves.toEqual(before);
+
+      await expect(
+        jobs.assign(FIXWELL_ID, own.unassigned, tech.plumberAppliance, {
+          onlyIfUnassigned: true,
+        }),
+      ).resolves.toMatchObject({ status: 'ASSIGNED' });
+    });
+
     it('assigns a technician with the trade', async () => {
       const before = await technicianRow(tech.plumberAppliance);
       const res = await assign(own.unassigned, tech.plumberAppliance);

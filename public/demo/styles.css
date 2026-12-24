@@ -1,0 +1,360 @@
+:root {
+  --ink: #16202e;
+  --muted: #4a5568;
+  --paper: #ffffff;
+  --ground: #eef1f5;
+  --line: #d3d9e2;
+  --bar: #132238;
+  --accent: #0b57d0;
+  --free: #146c43;
+  --driving: #0b57d0;
+  --job: #8a4b00;
+  --off: #4b5563;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font:
+    1rem/1.45 system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 3px solid #e8a100;
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.25rem;
+}
+
+h2 {
+  font-size: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+ul,
+ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--bar);
+  color: #fff;
+}
+
+.notice {
+  color: #ffd479;
+  font-size: 0.875rem;
+}
+
+.companies {
+  display: flex;
+  flex: 1 1 18rem;
+  max-width: 28rem;
+}
+
+.companies button {
+  flex: 1;
+  min-height: 44px;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid #8fa3c0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.companies button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.companies button:last-child {
+  border-radius: 0 8px 8px 0;
+  border-left: 0;
+}
+
+.companies button[aria-pressed='true'] {
+  background: #fff;
+  color: var(--bar);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.connection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  flex-basis: 100%;
+  font-size: 0.875rem;
+}
+
+#state {
+  padding: 0.125rem 0.625rem;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--job);
+  font-weight: 700;
+}
+
+#state::before {
+  content: '◌ ';
+}
+
+#state[data-state='live'] {
+  color: var(--free);
+}
+
+#state[data-state='live']::before {
+  content: '● ';
+}
+
+#state[data-state='signed-out'] {
+  color: #a50e0e;
+}
+
+#state[data-state='signed-out']::before {
+  content: '✕ ';
+}
+
+.noscript {
+  margin: 1rem;
+  padding: 1rem;
+  background: var(--paper);
+  border: 2px solid var(--job);
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.75rem;
+}
+
+#map {
+  height: 55vh;
+  min-height: 260px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  /* Keeps Leaflet's layers below the rest of the page. */
+  isolation: isolate;
+}
+
+/* Leaflet's own controls are smaller than a finger. */
+.leaflet-container .leaflet-bar a {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 0.25rem 0;
+  font-size: 0.875rem;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+/* A shape for each status, so that colour is not the only sign. */
+.shape {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--status);
+}
+
+[data-status='AVAILABLE'] {
+  --status: var(--free);
+}
+
+[data-status='EN_ROUTE'] {
+  --status: var(--driving);
+}
+
+[data-status='ON_JOB'] {
+  --status: var(--job);
+}
+
+[data-status='OFF_DUTY'] {
+  --status: var(--off);
+}
+
+.shape[data-status='EN_ROUTE'] {
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.shape[data-status='ON_JOB'] {
+  border-radius: 2px;
+}
+
+.shape[data-status='OFF_DUTY'] {
+  background: #fff;
+  border: 4px solid var(--status);
+}
+
+.marker {
+  position: relative;
+  width: 16px;
+  height: 16px;
+}
+
+.marker .shape {
+  display: block;
+  filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 1px #fff);
+}
+
+.marker-label {
+  position: absolute;
+  top: -2px;
+  left: 19px;
+  padding: 0 4px;
+  border: 1px solid var(--status);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--status);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Between two positions; off while zooming, which moves markers by itself. */
+  .gliding .leaflet-marker-icon {
+    transition: transform 0.9s linear;
+  }
+}
+
+.side {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+}
+
+.panel {
+  padding: 0.75rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+#technicians li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.625rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+#technicians .name {
+  font-weight: 700;
+}
+
+.badge {
+  padding: 0 0.5rem;
+  border-radius: 4px;
+  background: var(--status);
+  color: #fff;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.details {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+#activity li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+  padding: 0.375rem 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+
+.empty {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+#activity:not(:empty) + .empty {
+  display: none;
+}
+
+footer {
+  padding: 0 1rem 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+}
+
+@media (min-width: 900px) {
+  main {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+    align-items: start;
+  }
+
+  #map {
+    height: calc(100vh - 13rem);
+    min-height: 420px;
+  }
+
+  .side {
+    max-height: calc(100vh - 11rem);
+    overflow-y: auto;
+  }
+}
