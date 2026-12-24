@@ -102,6 +102,16 @@ function isWorkable(job: SimJobInput, technician: SimTechnicianInput): boolean {
   }
 }
 
+/** Booked for a day after that of `now`: not the simulator's to start yet. */
+function isForLater(job: SimJobInput, now: number): boolean {
+  const tomorrow = (Math.floor(now / 86_400_000) + 1) * 86_400_000;
+  return (
+    job.status === 'ASSIGNED' &&
+    job.scheduledStart !== null &&
+    job.scheduledStart >= tomorrow
+  );
+}
+
 /** Whether this technician could be given the job. */
 const canTake = (technician: SimTechnicianInput, job: SimJobInput) =>
   job.status === 'UNASSIGNED' &&
@@ -164,16 +174,19 @@ function activityOf(
 
 /**
  * The state for what the database says. Progress is taken over from `previous`
- * where technician and job are still doing the same.
+ * where technician and job are still doing the same. With `now` (epoch
+ * milliseconds), jobs booked for a later day are left out.
  */
 export function createState(
   technicians: SimTechnicianInput[],
   jobs: SimJobInput[],
   previous?: SimState,
+  now?: number,
 ): SimState {
   const byId = new Map(technicians.map((t) => [t.id, t]));
   const kept = jobs.filter((job) => {
     if (job.status === 'UNASSIGNED') return true;
+    if (now !== undefined && isForLater(job, now)) return false;
     const technician = byId.get(job.technicianId ?? '');
     return technician !== undefined && isWorkable(job, technician);
   });

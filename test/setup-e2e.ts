@@ -17,3 +17,6 @@ process.env['WS_MAX_CONNECTIONS_PER_IP'] = '';
 process.env['SIMULATOR_ENABLED'] = '';
 process.env['SIMULATOR_SPEED'] = '';
 process.env['SIMULATOR_TICK_MS'] = '';
+// The deterministic estimate: no test calls a routing server.
+process.env['ROUTING_PROVIDER'] = '';
+process.env['ROUTING_API_URL'] = '';

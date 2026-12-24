@@ -55,6 +55,7 @@ services:
   api:
     build: .
     logging: *logging
+    mem_limit: 512m
     environment:
       DATABASE_URL: postgresql://dispatch:${APP_DB_PASSWORD:-local-dev-only}@db:5432/dispatch
       PORT: 3000
@@ -79,6 +80,9 @@ services:
       # Empty means the defaults: 12 and 1000.
       SIMULATOR_SPEED: ${SIMULATOR_SPEED:-}
       SIMULATOR_TICK_MS: ${SIMULATOR_TICK_MS:-}
+      # Empty means fake: drive times are estimated, no server is called.
+      ROUTING_PROVIDER: ${ROUTING_PROVIDER:-}
+      ROUTING_API_URL: ${ROUTING_API_URL:-}
     ports:
       - '127.0.0.1:${API_PORT:-3040}:3000'
     depends_on:

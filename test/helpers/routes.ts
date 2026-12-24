@@ -4,6 +4,12 @@ import { JOB_IDS, TECHNICIAN_IDS } from '../../src/seed/data.js';
 export const job = JOB_IDS.fixwell.unassigned;
 export const technician = TECHNICIAN_IDS.fixwell.applianceRepairer;
 
+/** A free slot whenever the tests run: the fixtures' jobs are all today. */
+function tomorrowAt10(): string {
+  const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  return `${day}T10:00:00Z`;
+}
+
 // Each body is valid, so only authentication can refuse it.
 export const WRITES: ['post' | 'patch', string, object][] = [
   [
@@ -39,6 +45,14 @@ export const WRITES: ['post' | 'patch', string, object][] = [
     `/jobs/${job}/assign`,
     { technicianId: TECHNICIAN_IDS.fixwell.plumberAppliance },
   ],
+  [
+    'post',
+    `/jobs/${job}/schedule`,
+    {
+      technicianId: TECHNICIAN_IDS.fixwell.plumberAppliance,
+      start: tomorrowAt10(),
+    },
+  ],
   ['post', `/jobs/${job}/status`, { status: 'CANCELLED' }],
 ];
 
@@ -47,4 +61,5 @@ export const READS = [
   `/technicians/${technician}`,
   '/jobs',
   `/jobs/${job}`,
+  `/jobs/${job}/slots`,
 ];

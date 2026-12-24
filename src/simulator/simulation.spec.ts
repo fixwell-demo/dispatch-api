@@ -327,6 +327,42 @@ describe('simulation', () => {
     });
   });
 
+  describe('jobs booked for a later day', () => {
+    const now = Date.UTC(2026, 11, 24, 10);
+    const tomorrow = Date.UTC(2026, 11, 25);
+    const state = (...jobs: SimJobInput[]) =>
+      createState([technician()], jobs, undefined, now);
+
+    it('are left alone, and do not hold the round open', () => {
+      const { log } = run(state(job({ scheduledStart: tomorrow })), 100);
+      expect(log).toEqual([{ type: 'reset', time: 60 }]);
+    });
+
+    it('wait while the jobs of today are worked through', () => {
+      const later = job({
+        id: 'j2',
+        reference: 'FW-0',
+        scheduledStart: tomorrow,
+      });
+      const { log } = run(state(later, job()), 400);
+      expect(changes(log)).toMatchObject([
+        { type: 'start', jobId: 'j1' },
+        { type: 'arrive', jobId: 'j1' },
+        { type: 'complete', time: 320, jobId: 'j1' },
+        { type: 'reset', time: 380 },
+      ]);
+    });
+
+    it.each([
+      ['the last moment of today', tomorrow - 1],
+      ['an earlier day', Date.UTC(2026, 11, 23, 9)],
+      ['no time', null],
+    ])('are not those of %s', (_label, scheduledStart) => {
+      const { log } = run(state(job({ scheduledStart })), 20);
+      expect(log).toMatchObject([{ type: 'start', jobId: 'j1' }]);
+    });
+  });
+
   it('leaves its input untouched', () => {
     const state = createState([technician()], [job()]);
     const copy = structuredClone(state);

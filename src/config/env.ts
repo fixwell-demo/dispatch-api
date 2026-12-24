@@ -2,6 +2,7 @@ import { createPublicKey } from 'node:crypto';
 import { COMPANY_SLUG } from '../auth/company-slug.js';
 
 const NODE_ENVS = ['development', 'test', 'production'] as const;
+const ROUTING_PROVIDERS = ['fake', 'osrm'] as const;
 
 export interface Env {
   NODE_ENV: (typeof NODE_ENVS)[number];
@@ -31,6 +32,10 @@ export interface Env {
   /** Simulated seconds per real second. */
   SIMULATOR_SPEED: number;
   SIMULATOR_TICK_MS: number;
+  /** Where drive times come from: an estimate, or an OSRM-compatible server. */
+  ROUTING_PROVIDER: (typeof ROUTING_PROVIDERS)[number];
+  /** Set exactly when the provider is `osrm`. */
+  ROUTING_API_URL: string | undefined;
 }
 
 const isNodeEnv = (value: string): value is Env['NODE_ENV'] =>
@@ -42,6 +47,25 @@ function isHttpOrigin(value: string): boolean {
   try {
     const url = new URL(value);
     return ['http:', 'https:'].includes(url.protocol) && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
+const isRoutingProvider = (value: string): value is Env['ROUTING_PROVIDER'] =>
+  (ROUTING_PROVIDERS as readonly string[]).includes(value);
+
+// The client appends its own path and query.
+function isBaseUrl(value: string): boolean {
+  // Looked for in the text: `URL` reports a bare `?` or `#` as empty.
+  if (/[?#]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return (
+      ['http:', 'https:'].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+    );
   } catch {
     return false;
   }
@@ -174,7 +198,25 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   const simulatorSpeed = readNumber('SIMULATOR_SPEED', 12, 1, 600);
   const simulatorTickMs = readInteger('SIMULATOR_TICK_MS', 1000, 200, 10_000);
 
-  if (errors.length > 0 || !isNodeEnv(nodeEnv)) {
+  const routingProvider = read('ROUTING_PROVIDER') || 'fake';
+  if (!isRoutingProvider(routingProvider)) {
+    errors.push(
+      `ROUTING_PROVIDER must be one of ${ROUTING_PROVIDERS.join(', ')}`,
+    );
+  }
+  const routingUrl =
+    routingProvider === 'osrm' ? read('ROUTING_API_URL') : undefined;
+  if (routingUrl !== undefined && !isBaseUrl(routingUrl)) {
+    errors.push(
+      'ROUTING_API_URL must be an http(s) URL without credentials, query or fragment',
+    );
+  }
+
+  if (
+    errors.length > 0 ||
+    !isNodeEnv(nodeEnv) ||
+    !isRoutingProvider(routingProvider)
+  ) {
     throw new Error(`Invalid environment: ${errors.join('; ')}`);
   }
 
@@ -196,5 +238,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     SIMULATOR_ENABLED: simulatorEnabled,
     SIMULATOR_SPEED: simulatorSpeed,
     SIMULATOR_TICK_MS: simulatorTickMs,
+    ROUTING_PROVIDER: routingProvider,
+    ROUTING_API_URL: routingUrl,
   };
 }

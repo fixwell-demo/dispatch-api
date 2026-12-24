@@ -42,6 +42,9 @@ const MISSING_TRADE = 'Technician does not have the required trade';
 const notAssignable = () =>
   new ConflictException('Only an unassigned or assigned job can be assigned');
 
+export const slotTaken = () =>
+  new ConflictException('The slot is no longer free');
+
 /** `current` is the status the job has now. */
 const statusConflict = (current: JobStatus, target: JobStatus) =>
   new ConflictException({
@@ -191,6 +194,56 @@ export class JobsService {
     });
     this.publishStatus(companyId, assigned);
     return assigned;
+  }
+
+  /**
+   * Assigns and schedules in one transaction, kept only if `verify` does not
+   * throw. It runs holding the technician's row lock, so bookings for one
+   * technician take turns and each sees those before it. The job is written
+   * first, the order of `changeStatus`, so that the two cannot deadlock.
+   */
+  async book(
+    companyId: string,
+    id: string,
+    { technicianId, start }: { technicianId: string; start: Date },
+    verify: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<JobDto> {
+    const booked = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.job.updateMany({
+        where: {
+          id,
+          companyId,
+          status: { in: ASSIGNABLE },
+          // Not the booking it already has, so that a repeat is refused. Spelt
+          // out because a `not` never matches null.
+          OR: [
+            { status: JobStatus.UNASSIGNED },
+            { technicianId: null },
+            { technicianId: { not: technicianId } },
+            { scheduledStart: null },
+            { scheduledStart: { not: start } },
+          ],
+        },
+        data: {
+          technicianId,
+          scheduledStart: start,
+          status: JobStatus.ASSIGNED,
+        },
+      });
+      if (count === 0) {
+        await this.find(tx, companyId, id);
+        throw slotTaken();
+      }
+      const locked = await tx.technician.updateMany({
+        where: { id: technicianId, companyId },
+        data: { updatedAt: new Date() },
+      });
+      if (locked.count === 0) throw new NotFoundException('Not found');
+      await verify(tx);
+      return toJobDto(await this.find(tx, companyId, id));
+    });
+    this.publishStatus(companyId, booked);
+    return booked;
   }
 
   async changeStatus(
