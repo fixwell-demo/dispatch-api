@@ -9,7 +9,7 @@ x-logging: &logging
 
 services:
   db:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     logging: *logging
     environment:
       # Superuser, for administration only; the API has its own role.
