@@ -1,5 +1,7 @@
 # Fixwell dispatch API
 
+[![CI](https://github.com/fixwell-demo/dispatch-api/actions/workflows/ci.yml/badge.svg)](https://github.com/fixwell-demo/dispatch-api/actions/workflows/ci.yml)
+
 Scheduling and live technician tracking for the fictional Fixwell Home Services: NestJS, Prisma, PostgreSQL, Socket.io.
 
 Part of the **Fixwell demo lab** by Andrei Hurjui. Fixwell is a fictional company
@@ -26,12 +28,44 @@ its source and tests are.
 
 ## Running it locally
 
-Coming with the first slice: one command to start it and one to run all tests.
+Needs Docker, and Node 22 for the tests.
+
+```sh
+docker compose up --build        # API on http://127.0.0.1:3040, Postgres on 127.0.0.1:5442
+curl http://127.0.0.1:3040/health   # {"status":"ok","db":"up"}
+```
+
+Run everything CI runs (lint, typecheck, unit tests, end-to-end tests against the
+Compose Postgres, build):
+
+```sh
+npm ci
+npm run verify
+```
+
+Both ports bind to localhost only and can be moved with `API_PORT` and `DB_PORT`.
+The API connects as `dispatch`, a role without superuser rights that owns only its
+own databases. The passwords in `compose.yml` are local defaults for a throwaway
+container; set `APP_DB_PASSWORD` and `POSTGRES_PASSWORD` to change them.
+
+### Dependency overrides
+
+`package.json` pins `effect` and `mysql2` through `overrides`. Both are transitive
+dependencies of the Prisma 7 command-line tool, raised to their patched releases
+so `npm audit` stays clean. Remove the overrides when a Prisma release depends on
+patched versions itself.
 
 ## Configuration
 
-Settings come from environment variables. Copy `.env.example` to `.env` and fill it
-in. No secret is stored in this repository.
+Settings come from environment variables, validated at start-up; the process exits
+with the names of the invalid ones. Copy `.env.example` to `.env` and fill it in to
+run outside Docker. No secret is stored in this repository.
+
+| Variable | Meaning |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string (required) |
+| `PORT` | HTTP port, default `3000` |
+| `CORS_ORIGINS` | Comma-separated list of allowed origins; empty allows none |
 
 ## Licence
 
