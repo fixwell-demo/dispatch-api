@@ -1,0 +1,59 @@
+name: fixwell-dispatch-api
+
+# Docker's default log driver never rotates.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+services:
+  db:
+    image: postgres:18-alpine
+    logging: *logging
+    environment:
+      # Superuser, for administration only; the API has its own role.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+      POSTGRES_DB: postgres
+      # Also goes into the API's connection URL: URL-safe characters only.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-local-dev-only}
+    ports:
+      - '127.0.0.1:${DB_PORT:-5442}:5432'
+    volumes:
+      # From version 18 the image keeps its data below this directory.
+      - db-data:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP: the temporary server that runs the init scripts listens only
+      # on the Unix socket, so healthy means the scripts have finished.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U dispatch -d dispatch']
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  api:
+    build: .
+    logging: *logging
+    environment:
+      DATABASE_URL: postgresql://dispatch:${APP_DB_PASSWORD:-local-dev-only}@db:5432/dispatch
+      PORT: 3000
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    ports:
+      - '127.0.0.1:${API_PORT:-3040}:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/health']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+volumes:
+  db-data:
