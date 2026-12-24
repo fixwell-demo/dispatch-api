@@ -10,10 +10,12 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { Subscription } from 'rxjs';
 import type { Env } from '../config/env.js';
+import { changedBy } from '../events/change-origin.js';
 import { EventBus } from '../events/event-bus.js';
 import { JobStatus, TechnicianStatus } from '../generated/prisma/enums.js';
 import { JobsService } from '../jobs/jobs.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RunLog } from '../runs/run-log.js';
 import { seed } from '../seed/seed.js';
 import { type LatLng, roundPosition } from './geo.js';
 import { ROUTE_PLANNER, type RoutePlanner } from './route-planner.js';
@@ -78,6 +80,7 @@ export class SimulatorService
     private readonly jobs: JobsService,
     private readonly events: EventBus,
     @Inject(ROUTE_PLANNER) private readonly planner: RoutePlanner,
+    private readonly runs: RunLog,
   ) {}
 
   // Nothing is awaited here: the app also starts while the database is down.
@@ -230,12 +233,16 @@ export class SimulatorService
           if (!(await this.move(action))) lost.add(action.technicianId);
         } else if (action.type === 'assign') {
           const { companyId, jobId, technicianId } = action;
-          await this.jobs.assign(companyId, jobId, technicianId, {
-            onlyIfUnassigned: true,
-          });
+          await changedBy('simulator', () =>
+            this.jobs.assign(companyId, jobId, technicianId, {
+              onlyIfUnassigned: true,
+            }),
+          );
         } else if (!lost.has(action.technicianId)) {
           const { companyId, jobId, type } = action;
-          await this.jobs.changeStatus(companyId, jobId, TARGET[type]);
+          await changedBy('simulator', () =>
+            this.jobs.changeStatus(companyId, jobId, TARGET[type]),
+          );
         }
       } catch (error) {
         this.stale = true;
@@ -285,7 +292,13 @@ export class SimulatorService
     this.state = undefined;
     this.stale = true;
     this.roundStartedAt = performance.now();
-    await seed(this.prisma);
+    const { companies: owners, technicians, jobs } = await seed(this.prisma);
+    this.runs.record('prisma-postgres', {
+      input: 'seed',
+      output: `${owners} companies, ${technicians} technicians, ${jobs} jobs`,
+      durationMs: performance.now() - this.roundStartedAt,
+      ok: true,
+    });
     const at = new Date().toISOString();
     const companies = await this.prisma.company.findMany({
       select: { id: true },

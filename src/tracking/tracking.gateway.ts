@@ -17,12 +17,15 @@ import {
 import type { DomainEvent } from '../events/domain-events.js';
 import { EventBus } from '../events/event-bus.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RunLog } from '../runs/run-log.js';
 import { closeConnection, isThrottled, markJoined } from './engine-guard.js';
 import { TrackingSnapshot } from './tracking-snapshot.js';
 import { TrafficLimits } from './traffic-limits.js';
 
 interface SocketData {
   companyId: string;
+  /** The company's slug. */
+  company: string;
   expiresAt: Date;
 }
 
@@ -63,6 +66,7 @@ export class TrackingGateway
     private readonly prisma: PrismaService,
     private readonly events: EventBus,
     private readonly snapshot: TrackingSnapshot,
+    private readonly runs: RunLog,
   ) {}
 
   afterInit(namespace: Namespace): void {
@@ -174,13 +178,18 @@ export class TrackingGateway
       select: { id: true },
     });
     if (!company) throw new TokenRejected('unknown company');
-    return { companyId: company.id, expiresAt: verified.expiresAt };
+    return {
+      companyId: company.id,
+      company: verified.company,
+      expiresAt: verified.expiresAt,
+    };
   }
 
   private async sendSnapshot(
     socket: TrackingSocket,
     companyId: string,
   ): Promise<void> {
+    const started = performance.now();
     try {
       const snapshot = await this.snapshot.of(companyId);
       const held = this.waiting.get(socket.id);
@@ -191,6 +200,15 @@ export class TrackingGateway
       // Nothing is awaited from here to the join, so none is missed or doubled.
       for (const event of held.events) this.send(socket, event);
       void socket.join(room(companyId));
+      this.runs.observe(() => {
+        if (!this.runs.covers(companyId)) return;
+        this.runs.record('socketio-realtime', {
+          input: `connect company=${socket.data.company}`,
+          output: `snapshot: ${snapshot.technicians.length} technicians, ${snapshot.jobs.length} jobs`,
+          durationMs: performance.now() - started,
+          ok: true,
+        });
+      });
     } catch (error) {
       this.logger.error(`Snapshot failed: ${reasonFor(error)}`);
       // Without it the client shows nothing true: make it connect again.
@@ -199,10 +217,31 @@ export class TrackingGateway
   }
 
   private forward(namespace: Namespace, event: DomainEvent): void {
+    const started = performance.now();
     this.send(namespace.to(room(event.companyId)), event);
+    this.recordForwarded(namespace, event, started);
     for (const { companyId, events } of this.waiting.values()) {
       if (companyId === event.companyId) events.push(event);
     }
+  }
+
+  /** Status changes only: positions would push everything else out. */
+  private recordForwarded(
+    namespace: Namespace,
+    event: DomainEvent,
+    started: number,
+  ): void {
+    this.runs.observe(() => {
+      if (event.type !== 'job.status_changed') return;
+      if (!this.runs.covers(event.companyId)) return;
+      const sockets = namespace.adapter.rooms.get(room(event.companyId))?.size;
+      this.runs.record('socketio-realtime', {
+        input: `job.status_changed ${event.job.reference} ${event.job.status}`,
+        output: `sent to ${sockets ?? 0} sockets`,
+        durationMs: performance.now() - started,
+        ok: true,
+      });
+    });
   }
 
   private send(
@@ -210,6 +249,12 @@ export class TrackingGateway
     event: DomainEvent,
   ): void {
     const { type, companyId: _, ...payload } = event;
-    to.emit(type, payload);
+    // Also not for the clients: who asked for a change.
+    if ('origin' in payload) {
+      const { origin: __, ...rest } = payload;
+      to.emit(type, rest);
+    } else {
+      to.emit(type, payload);
+    }
   }
 }

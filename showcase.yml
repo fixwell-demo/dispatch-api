@@ -8,7 +8,7 @@ entries:
     try:
     source: src/
     tests: test/jobs.e2e-spec.ts
-    runs:
+    runs: https://api.fixwelldemo.com/demo/runs?skill=nestjs-rest-api
   - skill: prisma-postgres
     title: Prisma schema, migrations and seed on PostgreSQL
     status: planned
@@ -16,7 +16,7 @@ entries:
     try:
     source: prisma/
     tests: test/seed.e2e-spec.ts
-    runs:
+    runs: https://api.fixwelldemo.com/demo/runs?skill=prisma-postgres
   - skill: socketio-realtime
     title: Socket.io gateway with rooms and authentication
     status: planned
@@ -24,7 +24,7 @@ entries:
     try:
     source: src/tracking/
     tests: test/tracking.e2e-spec.ts
-    runs:
+    runs: https://api.fixwelldemo.com/demo/runs?skill=socketio-realtime
   - skill: drive-time-scheduling
     title: Job scheduling that accounts for drive time
     status: planned
@@ -32,4 +32,4 @@ entries:
     try:
     source: src/scheduling/
     tests: src/scheduling/slots.spec.ts
-    runs:
+    runs: https://api.fixwelldemo.com/demo/runs?skill=drive-time-scheduling

@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fixwelldemo.com/contracts/job.assigned.json",
+  "title": "job.assigned",
+  "description": "Sent when a dispatcher of the operations app assigns a job. This description is dispatch-api's proposal of what it accepts, for ops-app to confirm. Owner: ops-app. Consumer: dispatch-api. Delivery: HTTP POST, `Content-Type: application/json`, body is this document as UTF-8 JSON, to `POST /events/job-assigned` on dispatch-api. Headers: `X-Fixwell-Event: job.assigned`; `X-Fixwell-Delivery: <uuid, new for every attempt>`; `X-Fixwell-Timestamp: <unix seconds, UTC>`; `X-Fixwell-Signature: sha256=<lowercase hex HMAC-SHA256 of the string \"<timestamp>.<raw request body>\" with the shared secret of the ops-app→dispatch-api pair>`. The receiver recomputes the signature over the raw bytes with a constant-time comparison, rejects a timestamp more than 300 seconds from its own clock, and treats `id` as an idempotency key. A sender that retries keeps the `id` and uses a new delivery id and timestamp. dispatch-api does not rely on the delivery id. Answers: 200 `{status, jobId}`, where `status` is `applied`, `duplicate` (this `id` was already answered 200; nothing changes) or `superseded` (an event about this job with a later `occurred_at` was applied; nothing changes); 401 for any failure before or of the signature, always the same body, a body over 64 kB or a compressed one included; 400 for an invalid event after the signature, an `occurred_at` more than 300 seconds ahead of the server's clock included; 409 when the job cannot be assigned (finished or under way, of another trade, or the technician lacks its trade); 422 for an unknown company or technician; 429 for more than 60 a minute from one address; 503 with `Retry-After` while the same `id` is being processed, to be sent again; 404 when inbound events are off. A 2xx is delivered. Refusals are not remembered: the same `id` sent again is evaluated again, as is one that failed with a 5xx. An `id` answered 200 is remembered for 10 minutes. Order: an event whose `occurred_at` is older than that of the last one applied for the same company and reference is `superseded`; an equal or newer one applies. Both memories live in the process, at most 10,000 entries each, the oldest dropped: a restart forgets them. The order is also forgotten when the data is reseeded, and an event about a job that no longer exists applies as new. All data is fictional. Draft written 2026-12-24.",
+  "type": "object",
+  "required": [
+    "id",
+    "type",
+    "version",
+    "occurred_at",
+    "source",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "Event id, unique per event, stable across retries.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "job.assigned"
+    },
+    "version": {
+      "description": "Schema version of `data`. Additive changes keep the number; a breaking change increments it.",
+      "const": 1
+    },
+    "occurred_at": {
+      "description": "When the job was assigned, ISO 8601 in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "const": "ops-app"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "company",
+        "job",
+        "technician"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "company": {
+          "description": "The company's slug.",
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,40}$"
+        },
+        "job": {
+          "type": "object",
+          "required": [
+            "reference",
+            "title",
+            "trade",
+            "customerName",
+            "address",
+            "lat",
+            "lng",
+            "durationMinutes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "reference": {
+              "type": "string",
+              "pattern": "^[A-Z]{2,4}-\\d{3,6}$",
+              "description": "Unique within the company. A known reference updates the job's title, address, location, scheduled start and duration; an existing job keeps its trade (another one is refused with 409) and its customer name (the one sent is ignored)."
+            },
+            "title": {
+              "description": "One line with visible text.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "trade": {
+              "enum": [
+                "PLUMBING",
+                "ELECTRICAL",
+                "CLEANING",
+                "APPLIANCE_REPAIR"
+              ]
+            },
+            "customerName": {
+              "description": "One line with visible text.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "address": {
+              "description": "One line with visible text.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "lat": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "lng": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "durationMinutes": {
+              "type": "integer",
+              "minimum": 15,
+              "maximum": 480
+            },
+            "scheduledStart": {
+              "description": "ISO 8601 with Z or an offset. Left out, an existing job keeps its own.",
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "technician": {
+          "type": "object",
+          "required": [
+            "email"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "email": {
+              "type": "string",
+              "format": "email",
+              "maxLength": 254,
+              "description": "Matched exactly as dispatch-api stores it, case included, within the company."
+            }
+          }
+        }
+      }
+    }
+  }
+}

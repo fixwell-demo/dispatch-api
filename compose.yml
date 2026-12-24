@@ -83,6 +83,10 @@ services:
       # Empty means fake: drive times are estimated, no server is called.
       ROUTING_PROVIDER: ${ROUTING_PROVIDER:-}
       ROUTING_API_URL: ${ROUTING_API_URL:-}
+      # Empty means that the events with the operations app are off.
+      INBOUND_HMAC_SECRET: ${INBOUND_HMAC_SECRET:-}
+      OUTBOUND_HMAC_SECRET: ${OUTBOUND_HMAC_SECRET:-}
+      OPS_APP_WEBHOOK_URL: ${OPS_APP_WEBHOOK_URL:-}
     ports:
       - '127.0.0.1:${API_PORT:-3040}:3000'
     depends_on:

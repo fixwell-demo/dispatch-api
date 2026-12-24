@@ -66,6 +66,17 @@ export class TechniciansService {
     return toTechnicianDto(row);
   }
 
+  /** By the e-mail exactly as stored, unique within a company. */
+  async findByEmail(
+    companyId: string,
+    email: string,
+  ): Promise<TechnicianDto | null> {
+    const row = await this.prisma.technician.findFirst({
+      where: { companyId, email },
+    });
+    return row && toTechnicianDto(row);
+  }
+
   async create(
     companyId: string,
     dto: CreateTechnicianDto,

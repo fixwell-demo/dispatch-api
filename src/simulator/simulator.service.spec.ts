@@ -3,9 +3,11 @@ import { ConflictException, Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import type { DomainEvent } from '../events/domain-events.js';
+import { currentOrigin } from '../events/change-origin.js';
 import { EventBus } from '../events/event-bus.js';
 import type { JobsService } from '../jobs/jobs.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import type { RunLog } from '../runs/run-log.js';
 import type { RoutePlanner } from './route-planner.js';
 import { SimulatorService } from './simulator.service.js';
 
@@ -84,7 +86,8 @@ function fakes() {
   const route = jest.fn<RoutePlanner['route']>((from, to) =>
     Promise.resolve([from, to]),
   );
-  return { technician, job, db, assign, changeStatus, route };
+  const record = jest.fn<RunLog['record']>();
+  return { technician, job, db, assign, changeStatus, route, record };
 }
 
 describe('SimulatorService', () => {
@@ -111,6 +114,7 @@ describe('SimulatorService', () => {
       } as unknown as JobsService,
       bus,
       { route: world.route },
+      { record: world.record } as unknown as RunLog,
     );
   };
 
@@ -210,6 +214,17 @@ describe('SimulatorService', () => {
     expect(errors).not.toHaveBeenCalled();
   });
 
+  it('makes its changes as the simulator', async () => {
+    const origins: string[] = [];
+    world.changeStatus.mockImplementation(async () => {
+      origins.push(currentOrigin());
+    });
+    service.onApplicationBootstrap();
+    await ticks(5);
+    expect(origins.length).toBeGreaterThan(0);
+    expect(new Set(origins)).toEqual(new Set(['simulator']));
+  });
+
   it.each([
     ['throws', () => Promise.reject(new Error('no route'))],
     ['returns one point', () => Promise.resolve([BASE])],
@@ -252,6 +267,7 @@ describe('SimulatorService', () => {
     world.job.status = 'ASSIGNED';
     bus.publish({
       type: 'job.status_changed',
+      origin: 'api',
       companyId: 'c1',
       job: {
         id: 'j1',
@@ -291,6 +307,14 @@ describe('SimulatorService', () => {
     expect(events).toEqual([
       { type: 'tracking.reset', companyId: 'c1', at: expect.any(String) },
     ]);
+    expect(world.record).toHaveBeenCalledWith(
+      'prisma-postgres',
+      expect.objectContaining({
+        input: 'seed',
+        output: '1 companies, 1 technicians, 1 jobs',
+        ok: true,
+      }),
+    );
   });
 
   it('waits for slow routes side by side, not one after another', async () => {

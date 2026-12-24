@@ -404,6 +404,7 @@ describe('scheduling', () => {
         {
           type: 'job.status_changed',
           companyId: FIXWELL_ID,
+          origin: 'api',
           job: {
             id: job,
             reference: 'FW-1014',

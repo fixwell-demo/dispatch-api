@@ -266,4 +266,102 @@ describe('validateEnv', () => {
       expect(env.JWT_AUDIENCE).toBe('another');
     });
   });
+
+  describe('events', () => {
+    const secret = 'ci-only'.padEnd(32, '-');
+    const url = 'https://ops.example/hooks/dispatch';
+    const read = (extra: Record<string, string>) =>
+      validateEnv({ DATABASE_URL, ...extra });
+    const outbound = (OPS_APP_WEBHOOK_URL: string, NODE_ENV = 'production') =>
+      read({ NODE_ENV, OPS_APP_WEBHOOK_URL, OUTBOUND_HMAC_SECRET: secret });
+
+    it('is off by default, empty values included', () => {
+      const env = read({
+        INBOUND_HMAC_SECRET: '',
+        OUTBOUND_HMAC_SECRET: '',
+        OPS_APP_WEBHOOK_URL: '',
+      });
+      expect(env.INBOUND_HMAC_SECRET).toBeUndefined();
+      expect(env.OUTBOUND_HMAC_SECRET).toBeUndefined();
+      expect(env.OPS_APP_WEBHOOK_URL).toBeUndefined();
+    });
+
+    it('takes each direction by itself', () => {
+      expect(read({ INBOUND_HMAC_SECRET: secret }).INBOUND_HMAC_SECRET).toBe(
+        secret,
+      );
+      const env = outbound(url);
+      expect(env.OPS_APP_WEBHOOK_URL).toBe(url);
+      expect(env.OUTBOUND_HMAC_SECRET).toBe(secret);
+      expect(env.INBOUND_HMAC_SECRET).toBeUndefined();
+    });
+
+    it.each(['INBOUND_HMAC_SECRET', 'OUTBOUND_HMAC_SECRET'])(
+      'refuses a %s under 32 characters without echoing it',
+      (name) => {
+        const short = 'ci-only-short';
+        const extra = { [name]: short, OPS_APP_WEBHOOK_URL: url };
+        expect(() => read(extra)).toThrow(name);
+        expect(() => read(extra)).not.toThrow(short);
+      },
+    );
+
+    it.each(['INBOUND_HMAC_SECRET', 'OUTBOUND_HMAC_SECRET'])(
+      'refuses a %s with whitespace without echoing it',
+      (name) => {
+        for (const value of [
+          ' '.repeat(32),
+          `${secret} `,
+          `ci-only ${secret}`,
+          `${secret}\n`,
+        ]) {
+          const extra = { [name]: value, OPS_APP_WEBHOOK_URL: url };
+          expect(() => read(extra)).toThrow(`${name} must`);
+          expect(() => read(extra)).not.toThrow('ci-only');
+        }
+      },
+    );
+
+    it('wants a secret of its own for each direction', () => {
+      const extra = {
+        INBOUND_HMAC_SECRET: secret,
+        OUTBOUND_HMAC_SECRET: secret,
+        OPS_APP_WEBHOOK_URL: url,
+      };
+      expect(() => read(extra)).toThrow(
+        'INBOUND_HMAC_SECRET and OUTBOUND_HMAC_SECRET must differ',
+      );
+      expect(() => read(extra)).not.toThrow(secret);
+      expect(() =>
+        read({
+          ...extra,
+          INBOUND_HMAC_SECRET: 'local-dev-only'.padEnd(32, '-'),
+        }),
+      ).not.toThrow();
+    });
+
+    it.each([
+      ['OUTBOUND_HMAC_SECRET', { OPS_APP_WEBHOOK_URL: url }],
+      ['OPS_APP_WEBHOOK_URL', { OUTBOUND_HMAC_SECRET: secret }],
+    ])('names a missing %s', (name, extra) => {
+      expect(() => read(extra)).toThrow(`${name} must be set`);
+    });
+
+    it.each([
+      'ops.example/hooks',
+      'ftp://ops.example/hooks',
+      'https://user:local-dev-only@ops.example/hooks',
+      'https://ops.example/hooks#part',
+      'https://ops.example/hooks#',
+    ])('refuses the address %s', (value) => {
+      expect(() => outbound(value)).toThrow('OPS_APP_WEBHOOK_URL');
+      expect(() => outbound(value)).not.toThrow(value);
+    });
+
+    it('wants https in production only', () => {
+      const plain = 'http://127.0.0.1:4000/hooks';
+      expect(() => outbound(plain)).toThrow('https');
+      expect(outbound(plain, 'development').OPS_APP_WEBHOOK_URL).toBe(plain);
+    });
+  });
 });

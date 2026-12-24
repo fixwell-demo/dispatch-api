@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { RejectUnsafeInputPipe } from './common/reject-unsafe-input.pipe.js';
 import type { Env } from './config/env.js';
 import { serveDemoPage } from './demo/static.js';
+import { INBOUND_EVENT_PATH, readInboundBody } from './events-api/raw-body.js';
 import {
   type Middleware,
   TrackingIoAdapter,
@@ -31,6 +32,8 @@ export function configureApp(app: NestExpressApplication): void {
   serveDemoPage(app);
   const corsOrigins = config.get('CORS_ORIGINS', { infer: true });
   app.enableCors({ origin: corsOrigins, credentials: false });
+  // Added before `init`, so ahead of Nest's own body parsers.
+  app.use(INBOUND_EVENT_PATH, readInboundBody);
   // Sockets bypass Express, so they get the same settings here.
   app.useWebSocketAdapter(
     new TrackingIoAdapter(app.getHttpServer(), {

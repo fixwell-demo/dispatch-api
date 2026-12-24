@@ -2,10 +2,12 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import type { Paginated } from '../common/paginated.js';
+import { currentOrigin } from '../events/change-origin.js';
 import { EventBus } from '../events/event-bus.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { JobStatus, TechnicianStatus } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateJobDto } from './dto/create-job.dto.js';
@@ -41,6 +43,9 @@ const MISSING_TRADE = 'Technician does not have the required trade';
 
 const notAssignable = () =>
   new ConflictException('Only an unassigned or assigned job can be assigned');
+
+const finished = () =>
+  new ConflictException('A completed or cancelled job cannot be changed');
 
 export const slotTaken = () =>
   new ConflictException('The slot is no longer free');
@@ -153,9 +158,7 @@ export class JobsService {
       });
       const job = await this.find(tx, companyId, id);
       if (count === 0) {
-        throw new ConflictException(
-          'A completed or cancelled job cannot be changed',
-        );
+        throw finished();
       }
       return toJobDto(job);
     });
@@ -194,6 +197,84 @@ export class JobsService {
     });
     this.publishStatus(companyId, assigned);
     return assigned;
+  }
+
+  /**
+   * Creates the job, or updates the plan of an open one, and assigns it, under
+   * the rules of `assign`: all in one transaction, so a refusal writes nothing.
+   */
+  async applyAssignment(
+    companyId: string,
+    plan: CreateJobDto,
+    technicianId: string,
+  ): Promise<JobDto> {
+    const write = () => this.writeAssignment(companyId, plan, technicianId);
+    const assigned = await write().catch((error: unknown) => {
+      // Another request created the job, or removed the technician, meanwhile:
+      // what is there now decides.
+      if (!hasCode(error, 'P2002', 'P2003')) throw error;
+      return write();
+    });
+    this.publishStatus(companyId, assigned);
+    return assigned;
+  }
+
+  private writeAssignment(
+    companyId: string,
+    plan: CreateJobDto,
+    technicianId: string,
+  ): Promise<JobDto> {
+    const { reference, title, trade, customerName, address } = plan;
+    const { lat, lng, scheduledStart, durationMinutes } = plan;
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.job.findFirst({
+        where: { companyId, reference },
+        select: { id: true, status: true, trade: true },
+      });
+      const technician = await tx.technician.findFirst({
+        where: { id: technicianId, companyId },
+        select: { trades: true },
+      });
+      if (!technician) {
+        throw new UnprocessableEntityException('Unknown company or technician');
+      }
+      if (existing) {
+        if (FINISHED_STATUSES.includes(existing.status)) throw finished();
+        if (!ASSIGNABLE.includes(existing.status)) throw notAssignable();
+        // A job's trade never changes.
+        if (existing.trade !== trade) {
+          throw new ConflictException('The job has a different trade');
+        }
+      }
+      if (!technician.trades.includes(trade)) {
+        throw new ConflictException(MISSING_TRADE);
+      }
+      const changes = {
+        title,
+        address,
+        lat,
+        lng,
+        // Left out, an existing job keeps its own.
+        scheduledStart: toDate(scheduledStart),
+        durationMinutes,
+        technicianId,
+        status: JobStatus.ASSIGNED,
+      };
+      if (!existing) {
+        const row = await tx.job.create({
+          data: { companyId, reference, trade, customerName, ...changes },
+          include,
+        });
+        return toJobDto(row);
+      }
+      const { count } = await tx.job.updateMany({
+        where: { id: existing.id, companyId, status: { in: ASSIGNABLE } },
+        data: changes,
+      });
+      // The job moved on after the read above.
+      if (count === 0) throw notAssignable();
+      return toJobDto(await this.find(tx, companyId, existing.id));
+    });
   }
 
   /**
@@ -318,6 +399,7 @@ export class JobsService {
     this.events.publish({
       type: 'job.status_changed',
       companyId,
+      origin: currentOrigin(),
       job: { id, reference, status, technicianId: technician?.id ?? null },
       at: job.updatedAt,
     });
@@ -333,6 +415,10 @@ export class JobsService {
     return row;
   }
 }
+
+const hasCode = (error: unknown, ...codes: string[]) =>
+  error instanceof Prisma.PrismaClientKnownRequestError &&
+  codes.includes(error.code);
 
 /** For a validated date-time string; undefined stays undefined. */
 function toDate(value: string | undefined): Date | undefined {

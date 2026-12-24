@@ -39,7 +39,7 @@ services:
       # .env is shared with the database; the API has no use for its superuser.
       POSTGRES_PASSWORD: ''
       PORT: '3000'
-      CORS_ORIGINS: https://api.fixwelldemo.com,https://app.fixwelldemo.com
+      CORS_ORIGINS: https://api.fixwelldemo.com,https://app.fixwelldemo.com,https://fixwelldemo.com
       # Cloudflare, then Traefik, which keeps forwarded headers only from
       # Cloudflare's address ranges.
       TRUST_PROXY_HOPS: '2'
