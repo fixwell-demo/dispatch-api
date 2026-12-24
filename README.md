@@ -308,6 +308,86 @@ run outside Docker. No secret is stored in this repository.
 | `SIMULATOR_SPEED` | Simulated seconds per real second, 1 to 600, default `12` |
 | `SIMULATOR_TICK_MS` | Milliseconds between updates, 200 to 10000, default `1000` |
 
+## Deployment
+
+The API runs at https://api.fixwelldemo.com, on a server shared with the other
+projects of the lab. That server's side of the arrangement is its public
+[deployment contract](https://github.com/fixwell-demo/infra/blob/main/docs/deploying-a-project.md).
+
+CI builds two images and, on every pull request and push, starts them with
+`deploy/compose.yml`. A push to `main` that passes pushes them to
+`ghcr.io/fixwell-demo/dispatch-api` (where the `buildcache` tag holds the build
+cache) and hands `deploy/compose.yml` to the server:
+
+| Tag | Stage | Used by |
+|---|---|---|
+| `<commit SHA>` | `runtime` | `dispatch-api`, `reset` |
+| `<commit SHA>-tools` | `tools` | `dispatch-api-migrate` |
+
+`deploy/compose.yml` has these services, all without capabilities, as a non-root
+user, with a read-only filesystem and a memory limit:
+
+| Service | What it does |
+|---|---|
+| `dispatch-api` | The API, the only service Traefik reaches |
+| `db` | PostgreSQL, on the project's own network |
+| `dispatch-api-migrate` | At every deploy: creates the `dispatch` role and database if missing, sets the role's password, rights and ownership (`dist/db/bootstrap-main.js`), applies the migrations, seeds an empty database |
+| `reset` | Puts the fixtures back; the server runs it every night |
+
+Secrets live only in `/opt/fixwell/dispatch-api/.env` on the server:
+`POSTGRES_PASSWORD` and `APP_DB_PASSWORD` (required), `JWT_PUBLIC_KEY`,
+`JWT_ISSUER` and `JWT_AUDIENCE` (optional). `.env.example` describes them. Both
+passwords go into connection URLs and may only hold `A-Z a-z 0-9 . _ ~ -`. A
+change takes effect at the next deploy. `POSTGRES_PASSWORD` is only applied when
+the database is created: changing it later also needs the password changed in
+PostgreSQL, or the deploy fails.
+
+### After the first push
+
+The package is private when it is first published, and the server pulls without
+credentials: set its visibility to public in the package settings, then re-run
+the deploy job.
+
+### When the migrate step fails
+
+The deploy fails and the server goes back to the previous version. The deploy job
+only says that the new version did not become healthy; the server's journal has
+the exit code of the step that failed:
+
+| Exit code of `dispatch-api-migrate` | Failed step |
+|---|---|
+| 10 | Role and database bootstrap |
+| 11 | `prisma migrate deploy` |
+| 12 | Seed |
+
+A migration that fails part-way is recorded as failed, and Prisma applies nothing
+past it: this deploy and every later one end with exit code 11, and so does the
+server's own return to the previous version. To recover, remove the cause, undo
+whatever the migration had already changed, then mark it as rolled back through
+the migrate service's image, in the project directory on the server:
+
+```sh
+cd /opt/fixwell/dispatch-api
+docker compose -p dispatch-api run --rm dispatch-api-migrate \
+  node_modules/.bin/prisma migrate resolve --rolled-back <migration_name>
+```
+
+The next deploy applies the migration again.
+
+### The nightly reset
+
+`reset` replaces the data from a process of its own, so the API does not tell
+open pages. They catch up at the simulator's next reset of its own, within ten
+minutes at most.
+
+To check `deploy/compose.yml` with the server's own checker (Docker Compose 5 or
+later and `jq`), from a clone of
+[fixwell-demo/infra](https://github.com/fixwell-demo/infra) next to this one:
+
+```sh
+bash ansible/roles/deploy/files/fixwell-deploy --check dispatch-api api.fixwelldemo.com < ../dispatch-api/deploy/compose.yml
+```
+
 ## Licence
 
 MIT

@@ -1,0 +1,141 @@
+# The dispatch API on the Fixwell server, following the server's contract:
+# https://github.com/fixwell-demo/infra/blob/main/docs/deploying-a-project.md
+#
+# No value here is a secret. Passwords and keys come from the server's
+# /opt/fixwell/dispatch-api/.env (names in .env.example). Both passwords go into
+# connection URLs: URL-safe characters only (letters, digits, - . _ ~).
+#
+# Not `${VAR:?}`: the server's checker reads the file with an empty .env and
+# would refuse it. A deploy with a password missing still fails: PostgreSQL does
+# not initialise without one, and the bootstrap does not run without the other.
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  read_only: true
+
+# What every Node container shares; 1000 is the image's `node` user.
+x-node: &node
+  <<: *hardening
+  user: '1000:1000'
+  networks: [internal]
+
+x-database-url: &database-url
+  DATABASE_URL: postgresql://dispatch:${APP_DB_PASSWORD:-}@db:5432/dispatch
+
+services:
+  dispatch-api:
+    <<: *node
+    image: ghcr.io/fixwell-demo/dispatch-api:${IMAGE_TAG:?}
+    restart: unless-stopped
+    # Node as PID 1 would ignore signals it has no handler for.
+    init: true
+    networks: [edge, internal]
+    env_file: .env
+    environment:
+      <<: *database-url
+      # Pinned: a line in .env would otherwise turn on development behaviour.
+      NODE_ENV: production
+      # .env is shared with the database; the API has no use for its superuser.
+      POSTGRES_PASSWORD: ''
+      PORT: '3000'
+      CORS_ORIGINS: https://api.fixwelldemo.com,https://app.fixwelldemo.com
+      # Cloudflare, then Traefik, which keeps forwarded headers only from
+      # Cloudflare's address ranges.
+      TRUST_PROXY_HOPS: '2'
+      DEMO_TOKENS_ENABLED: 'true'
+      DEMO_COMPANIES: fixwell,harbourline
+      SIMULATOR_ENABLED: 'true'
+    depends_on:
+      dispatch-api-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/health']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 512m
+    stop_grace_period: 10s
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=edge
+      - traefik.http.routers.dispatch-api.rule=Host(`api.fixwelldemo.com`)
+      - traefik.http.routers.dispatch-api.entrypoints=websecure
+      - traefik.http.routers.dispatch-api.tls=true
+      - traefik.http.services.dispatch-api.loadbalancer.server.port=3000
+
+  db:
+    <<: *hardening
+    image: postgres:18-alpine
+    restart: unless-stopped
+    # The image's `postgres` user, so the entrypoint never needs to be root.
+    user: '70:70'
+    networks: [internal]
+    # Not env_file: the database gets its own password and nothing else.
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      # From version 18 the image keeps its data below this directory.
+      - db-data:/var/lib/postgresql
+    tmpfs:
+      - /var/run/postgresql
+      - /tmp
+    healthcheck:
+      # Over TCP: the temporary server of the first initialisation listens only
+      # on the Unix socket.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres -d postgres']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    mem_limit: 512m
+
+  # One-shot, at every deploy: role and database, migrations, then the seed if
+  # the database has no data.
+  dispatch-api-migrate:
+    <<: *node
+    image: ghcr.io/fixwell-demo/dispatch-api:${IMAGE_TAG:?}-tools
+    restart: 'no'
+    # An exit code per step: the server does not show this container's output
+    # to the deploy job, and removes the container when it rolls back.
+    command:
+      - sh
+      - -c
+      - |
+        node dist/db/bootstrap-main.js || exit 10
+        node_modules/.bin/prisma migrate deploy || exit 11
+        node dist/seed/main.js --if-empty || exit 12
+    environment:
+      <<: *database-url
+      BOOTSTRAP_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-}@db:5432/postgres
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      # The Prisma CLI may write below its home; the rest is read-only.
+      HOME: /tmp
+    tmpfs:
+      - /tmp
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 512m
+
+  # Run by the server every night: puts the fixtures back.
+  reset:
+    <<: *node
+    image: ghcr.io/fixwell-demo/dispatch-api:${IMAGE_TAG:?}
+    profiles: [reset]
+    restart: 'no'
+    command: ['node', 'dist/seed/main.js']
+    environment: *database-url
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+
+networks:
+  edge:
+    external: true
+  internal:
+
+volumes:
+  db-data:
