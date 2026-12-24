@@ -18,6 +18,8 @@ import {
 } from '@nestjs/swagger';
 import { ApiCompanyAuth } from '../auth/api-company-auth.js';
 import { CompanyId } from '../auth/company-id.decorator.js';
+import { RequireScopes } from '../auth/require-scopes.decorator.js';
+import { SCOPES } from '../auth/scopes.js';
 import { ApiErrorResponses } from '../common/api-error-responses.js';
 import { AtLeastOneFieldPipe } from '../common/at-least-one-field.pipe.js';
 import { ApiPaginatedResponse, type Paginated } from '../common/paginated.js';
@@ -31,6 +33,7 @@ import { JobsService } from './jobs.service.js';
 
 @ApiTags('jobs')
 @ApiCompanyAuth()
+@RequireScopes(SCOPES.read)
 @Controller('jobs')
 export class JobsController {
   constructor(private readonly jobs: JobsService) {}
@@ -56,6 +59,7 @@ export class JobsController {
   }
 
   @Post()
+  @RequireScopes(SCOPES.read, SCOPES.write)
   @ApiCreatedResponse({ type: JobDto })
   @ApiErrorResponses(400, 409)
   create(
@@ -66,6 +70,7 @@ export class JobsController {
   }
 
   @Patch(':id')
+  @RequireScopes(SCOPES.read, SCOPES.write)
   @ApiOkResponse({ type: JobDto })
   @ApiErrorResponses(400, 404, 409)
   update(
@@ -77,6 +82,7 @@ export class JobsController {
   }
 
   @Post(':id/assign')
+  @RequireScopes(SCOPES.read, SCOPES.write)
   @HttpCode(200)
   @ApiOkResponse({ type: JobDto })
   @ApiErrorResponses(400, 404, 409)
@@ -89,6 +95,7 @@ export class JobsController {
   }
 
   @Post(':id/status')
+  @RequireScopes(SCOPES.read, SCOPES.write)
   @HttpCode(200)
   @ApiOperation({
     description:

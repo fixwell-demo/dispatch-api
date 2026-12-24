@@ -38,12 +38,19 @@ interface Listed {
   offset: number;
 }
 
+type Slug = 'fixwell' | 'harbourline';
+
 describe('/jobs', () => {
   let app: NestExpressApplication;
   let prisma: PrismaService;
+  let headers: Record<Slug, Record<string, string>>;
 
   beforeAll(async () => {
     ({ app, prisma } = await createTestApp());
+    headers = {
+      fixwell: await asCompany('fixwell'),
+      harbourline: await asCompany('harbourline'),
+    };
   });
 
   beforeEach(async () => {
@@ -55,15 +62,15 @@ describe('/jobs', () => {
   });
 
   const http = () => request(app.getHttpServer());
-  const get = (path: string, slug = 'fixwell') =>
-    http().get(path).set(asCompany(slug));
-  const post = (path: string, body: object, slug = 'fixwell') =>
-    http().post(path).set(asCompany(slug)).send(body);
-  const patch = (id: string, body: object, slug = 'fixwell') =>
-    http().patch(`/jobs/${id}`).set(asCompany(slug)).send(body);
-  const assign = (id: string, technicianId: string, slug = 'fixwell') =>
+  const get = (path: string, slug: Slug = 'fixwell') =>
+    http().get(path).set(headers[slug]);
+  const post = (path: string, body: object, slug: Slug = 'fixwell') =>
+    http().post(path).set(headers[slug]).send(body);
+  const patch = (id: string, body: object, slug: Slug = 'fixwell') =>
+    http().patch(`/jobs/${id}`).set(headers[slug]).send(body);
+  const assign = (id: string, technicianId: string, slug: Slug = 'fixwell') =>
     post(`/jobs/${id}/assign`, { technicianId }, slug);
-  const setStatus = (id: string, status: string, slug = 'fixwell') =>
+  const setStatus = (id: string, status: string, slug: Slug = 'fixwell') =>
     post(`/jobs/${id}/status`, { status }, slug);
   const list = async (query = '') => {
     const res = await get(`/jobs${query}`);
@@ -512,7 +519,7 @@ describe('/jobs', () => {
       const setTrades = (trades: string[]) =>
         http()
           .patch(`/technicians/${technicianId}`)
-          .set(asCompany('fixwell'))
+          .set(headers.fixwell)
           .send({ trades })
           .expect(200);
       await assign(id, technicianId).expect(200);
