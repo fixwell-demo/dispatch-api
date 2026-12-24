@@ -57,6 +57,7 @@ describe('OpenAPI', () => {
         '/jobs/{id}/status',
         '/jobs/{id}/slots',
         '/jobs/{id}/schedule',
+        '/demo/runs',
       ]),
     );
     expect(document.components.securitySchemes).toEqual({
@@ -167,6 +168,34 @@ describe('OpenAPI', () => {
       },
       error: expect.objectContaining({ type: 'string' }),
     });
+  });
+
+  it('documents the public runs', async () => {
+    const document = (await http().get('/docs-json')).body as Document;
+    const operation = document.paths['/demo/runs']?.['get'] as unknown as {
+      security?: object[];
+      parameters: { name: string; schema: { enum: string[] } }[];
+      responses: Record<string, ErrorResponse>;
+    };
+    expect(operation.security).toBeUndefined();
+    expect(operation.parameters).toEqual([
+      expect.objectContaining({
+        name: 'skill',
+        required: true,
+        schema: expect.objectContaining({
+          enum: [
+            'nestjs-rest-api',
+            'prisma-postgres',
+            'socketio-realtime',
+            'drive-time-scheduling',
+          ],
+        }),
+      }),
+    ]);
+    expect(Object.keys(operation.responses)).toEqual(['200', '400', '429']);
+    expect(
+      operation.responses['200']?.content?.['application/json'].schema,
+    ).toEqual({ $ref: '#/components/schemas/RunsDto' });
   });
 
   it('documents that /health is rate limited', async () => {

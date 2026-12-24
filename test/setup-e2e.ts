@@ -20,3 +20,7 @@ process.env['SIMULATOR_TICK_MS'] = '';
 // The deterministic estimate: no test calls a routing server.
 process.env['ROUTING_PROVIDER'] = '';
 process.env['ROUTING_API_URL'] = '';
+// Both directions of the events off; the events tests turn them on themselves.
+process.env['INBOUND_HMAC_SECRET'] = '';
+process.env['OUTBOUND_HMAC_SECRET'] = '';
+process.env['OPS_APP_WEBHOOK_URL'] = '';

@@ -14,6 +14,7 @@ import {
   ROUTING_PROVIDER,
   type RoutingProvider,
 } from '../routing/routing-provider.js';
+import { RunLog } from '../runs/run-log.js';
 import { Clock } from './clock.js';
 import type { BookSlotDto } from './dto/book-slot.dto.js';
 import type { ListSlotsQuery } from './dto/list-slots.query.js';
@@ -26,6 +27,12 @@ import {
   proposeSlots,
   type SlotTechnician,
 } from './slots.js';
+import {
+  bookingInput,
+  proposalsOutput,
+  refusalText,
+  slotsInput,
+} from './scheduling-run.js';
 
 /**
  * Proposals are planned from this far ahead, so that they can still be booked
@@ -112,15 +119,76 @@ export class SchedulingService {
     private readonly jobs: JobsService,
     private readonly clock: Clock,
     @Inject(ROUTING_PROVIDER) private readonly routing: RoutingProvider,
+    private readonly runs: RunLog,
   ) {}
 
   async slotsFor(
     companyId: string,
     jobId: string,
+    query: ListSlotsQuery,
+  ): Promise<SlotListDto> {
+    return this.recorded(
+      (found) => this.propose(companyId, jobId, query, found),
+      slotsInput,
+      proposalsOutput,
+    );
+  }
+
+  async book(
+    companyId: string,
+    jobId: string,
+    dto: BookSlotDto,
+  ): Promise<JobDto> {
+    return this.recorded(
+      (found) => this.schedule(companyId, jobId, dto, found),
+      (job) => bookingInput(job, new Date(dto.start)),
+      () => ({ output: 'booked' }),
+    );
+  }
+
+  /**
+   * Runs `work` and records how it went, once it has found its job: before that
+   * there is nothing to say about it.
+   */
+  private async recorded<T>(
+    work: (found: (job: Job) => void) => Promise<T>,
+    input: (job: Job) => string,
+    answer: (result: T) => { output: string },
+  ): Promise<T> {
+    const started = performance.now();
+    let job: Job | undefined;
+    const record = (ok: boolean, told: () => { output: string }) => {
+      this.runs.observe(() => {
+        if (!job || !this.runs.covers(job.companyId)) return;
+        this.runs.record('drive-time-scheduling', {
+          input: input(job),
+          ...told(),
+          durationMs: performance.now() - started,
+          ok,
+        });
+      });
+    };
+    try {
+      const result = await work((found) => {
+        job = found;
+      });
+      record(true, () => answer(result));
+      return result;
+    } catch (error) {
+      record(false, () => ({ output: refusalText(error) }));
+      throw error;
+    }
+  }
+
+  private async propose(
+    companyId: string,
+    jobId: string,
     { after, limit }: ListSlotsQuery,
+    found: (job: Job) => void,
   ): Promise<SlotListDto> {
     const now = this.clock.now();
     const job = await this.findJob(this.prisma, companyId, jobId);
+    found(job);
     if (!SCHEDULABLE.includes(job.status)) {
       throw new ConflictException(
         'Only an unassigned or assigned job can be scheduled',
@@ -160,15 +228,17 @@ export class SchedulingService {
    * Drive times are fetched first, so that no network call holds a lock. If the
    * places have changed by the time the locks are held, it starts over.
    */
-  async book(
+  private async schedule(
     companyId: string,
     jobId: string,
     { technicianId, start }: BookSlotDto,
+    found: (job: Job) => void,
   ): Promise<JobDto> {
     const startAt = new Date(start);
     for (let attempt = 0; attempt < BOOKING_ATTEMPTS; attempt++) {
       const now = this.clock.now();
       const job = await this.findJob(this.prisma, companyId, jobId);
+      found(job);
       const known = await this.prisma.technician.findFirst({
         where: { id: technicianId, companyId },
         select: { id: true },

@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  UseInterceptors,
 } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCompanyAuth } from '../auth/api-company-auth.js';
@@ -14,6 +15,7 @@ import { CompanyId } from '../auth/company-id.decorator.js';
 import { RequireScopes } from '../auth/require-scopes.decorator.js';
 import { SCOPES } from '../auth/scopes.js';
 import { ApiErrorResponses } from '../common/api-error-responses.js';
+import { HttpRunInterceptor } from '../runs/http-run.interceptor.js';
 import { JobDto } from '../jobs/dto/job.dto.js';
 import { LimitSlots, SLOTS_PER_MINUTE } from '../throttling/slots-limit.js';
 import { BookSlotDto } from './dto/book-slot.dto.js';
@@ -24,6 +26,7 @@ import { SchedulingService } from './scheduling.service.js';
 @ApiTags('scheduling')
 @ApiCompanyAuth()
 @RequireScopes(SCOPES.read)
+@UseInterceptors(HttpRunInterceptor)
 @Controller('jobs/:id')
 export class SchedulingController {
   constructor(private readonly scheduling: SchedulingService) {}

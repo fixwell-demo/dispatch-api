@@ -36,6 +36,11 @@ export interface Env {
   ROUTING_PROVIDER: (typeof ROUTING_PROVIDERS)[number];
   /** Set exactly when the provider is `osrm`. */
   ROUTING_API_URL: string | undefined;
+  /** Shared with the operations app. Unset: inbound events are off. */
+  INBOUND_HMAC_SECRET: string | undefined;
+  /** Set with the address, or neither: outbound events are then off. */
+  OUTBOUND_HMAC_SECRET: string | undefined;
+  OPS_APP_WEBHOOK_URL: string | undefined;
 }
 
 const isNodeEnv = (value: string): value is Env['NODE_ENV'] =>
@@ -70,6 +75,24 @@ function isBaseUrl(value: string): boolean {
     return false;
   }
 }
+
+// Where events are posted. A query is allowed.
+function isWebhookUrl(value: string): boolean {
+  // In the text: `URL` reports a bare `#` as empty.
+  if (value.includes('#')) return false;
+  try {
+    const url = new URL(value);
+    return (
+      ['http:', 'https:'].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+const MIN_SECRET_LENGTH = 32;
 
 // Matched first: `createPublicKey` also takes a private key and derives from it.
 const SPKI_PEM =
@@ -212,6 +235,41 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     );
   }
 
+  const readSecret = (name: keyof Env): string | undefined => {
+    const value = read(name);
+    if (value && (value.length < MIN_SECRET_LENGTH || /\s/.test(value))) {
+      errors.push(
+        `${name} must be at least ${MIN_SECRET_LENGTH} characters, without whitespace`,
+      );
+    }
+    return value || undefined;
+  };
+  const inboundSecret = readSecret('INBOUND_HMAC_SECRET');
+  const outboundSecret = readSecret('OUTBOUND_HMAC_SECRET');
+  const webhookUrl = read('OPS_APP_WEBHOOK_URL') || undefined;
+  // One each, so that a request of one direction cannot be passed off as the
+  // other.
+  if (inboundSecret && inboundSecret === outboundSecret) {
+    errors.push('INBOUND_HMAC_SECRET and OUTBOUND_HMAC_SECRET must differ');
+  }
+  if (webhookUrl && !outboundSecret) {
+    errors.push('OUTBOUND_HMAC_SECRET must be set with OPS_APP_WEBHOOK_URL');
+  }
+  if (outboundSecret && !webhookUrl) {
+    errors.push('OPS_APP_WEBHOOK_URL must be set with OUTBOUND_HMAC_SECRET');
+  }
+  if (webhookUrl && !isWebhookUrl(webhookUrl)) {
+    errors.push(
+      'OPS_APP_WEBHOOK_URL must be an http(s) URL without credentials or fragment',
+    );
+  } else if (
+    webhookUrl &&
+    nodeEnv === 'production' &&
+    new URL(webhookUrl).protocol !== 'https:'
+  ) {
+    errors.push('OPS_APP_WEBHOOK_URL must use https in production');
+  }
+
   if (
     errors.length > 0 ||
     !isNodeEnv(nodeEnv) ||
@@ -240,5 +298,8 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     SIMULATOR_TICK_MS: simulatorTickMs,
     ROUTING_PROVIDER: routingProvider,
     ROUTING_API_URL: routingUrl,
+    INBOUND_HMAC_SECRET: inboundSecret,
+    OUTBOUND_HMAC_SECRET: outboundSecret,
+    OPS_APP_WEBHOOK_URL: webhookUrl,
   };
 }

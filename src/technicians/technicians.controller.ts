@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
   Query,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   ApiCreatedResponse,
@@ -19,6 +20,7 @@ import { CompanyId } from '../auth/company-id.decorator.js';
 import { RequireScopes } from '../auth/require-scopes.decorator.js';
 import { SCOPES } from '../auth/scopes.js';
 import { ApiErrorResponses } from '../common/api-error-responses.js';
+import { HttpRunInterceptor } from '../runs/http-run.interceptor.js';
 import { AtLeastOneFieldPipe } from '../common/at-least-one-field.pipe.js';
 import { ErrorDto } from '../common/error.dto.js';
 import { ApiPaginatedResponse, type Paginated } from '../common/paginated.js';
@@ -31,6 +33,7 @@ import { TechniciansService } from './technicians.service.js';
 @ApiTags('technicians')
 @ApiCompanyAuth()
 @RequireScopes(SCOPES.read)
+@UseInterceptors(HttpRunInterceptor)
 @Controller('technicians')
 export class TechniciansController {
   constructor(private readonly technicians: TechniciansService) {}

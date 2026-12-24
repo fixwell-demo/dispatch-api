@@ -1,13 +1,15 @@
 import type { JobStatus, TechnicianStatus } from '../generated/prisma/enums.js';
+import type { ChangeOrigin } from './change-origin.js';
 
 /**
  * Something that changed, for one company. `companyId` picks who hears of it and
- * is not sent on. `at` is an ISO date-time.
+ * `origin` who is told outside; neither is sent on. `at` is an ISO date-time.
  */
 export type DomainEvent =
   | {
       type: 'job.status_changed';
       companyId: string;
+      origin: ChangeOrigin;
       job: {
         id: string;
         reference: string;

@@ -1,5 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModuleBuilder } from '@nestjs/testing';
 import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
 import { configureApp } from '../../src/app.setup.js';
 import { setupOpenApi } from '../../src/openapi.js';
@@ -7,16 +7,18 @@ import { PrismaService } from '../../src/prisma/prisma.service.js';
 import { signToken } from './tokens.js';
 
 /** The app wired as `main.ts` wires it. */
-export async function createTestApp(): Promise<{
+export async function createTestApp(
+  override: (builder: TestingModuleBuilder) => TestingModuleBuilder = (b) => b,
+): Promise<{
   app: NestExpressApplication;
   prisma: PrismaService;
 }> {
   // Imported here so that a test file can set the environment first:
   // ConfigModule reads it when AppModule is first imported.
   const { AppModule } = await import('../../src/app.module.js');
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule],
-  }).compile();
+  const moduleRef = await override(
+    Test.createTestingModule({ imports: [AppModule] }),
+  ).compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>();
   configureApp(app);
   setupOpenApi(app);

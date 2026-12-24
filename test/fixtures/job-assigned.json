@@ -1,0 +1,21 @@
+{
+  "id": "5b0c8f2e-6a1d-4c39-9d7b-3f2a1e8c4d10",
+  "type": "job.assigned",
+  "version": 1,
+  "occurred_at": "2026-12-24T09:00:00Z",
+  "source": "ops-app",
+  "data": {
+    "company": "fixwell",
+    "job": {
+      "reference": "FW-3001",
+      "title": "Replace radiator valve",
+      "trade": "PLUMBING",
+      "customerName": "Petra Lindell",
+      "address": "9 Sorrel Bank, Northbay",
+      "lat": 38.241,
+      "lng": -122.648,
+      "durationMinutes": 60
+    },
+    "technician": { "email": "jonah.penrose@example.com" }
+  }
+}

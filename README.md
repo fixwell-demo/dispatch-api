@@ -88,6 +88,8 @@ document itself at `/docs-json`).
 | `POST /jobs/:id/status` | Move a job on; setting off needs an available technician with the job's trade, whose status then follows the job |
 | `GET /jobs/:id/slots` | Proposed slots for a job, counting drive time (see [Scheduling](#scheduling)) |
 | `POST /jobs/:id/schedule` | Book a slot, if it still fits |
+| `GET /demo/runs?skill=...` | The last runs of a feature; no token needed (see [Runs](#runs)) |
+| `POST /events/job-assigned` | A signed event from the operations app (see [Events](#events)) |
 
 Lists take `limit` (1 to 100, default 20) and `offset`. A job goes `UNASSIGNED`,
 `ASSIGNED`, `EN_ROUTE`, `IN_PROGRESS`, `COMPLETED`, and can be `CANCELLED` until
@@ -302,6 +304,183 @@ as its technician is free: planned times within the day are not honoured. Jobs
 booked for a later day are left alone until that day. The periodic reseed
 replaces all data, bookings included.
 
+## Runs
+
+The API keeps the last 50 real runs of each demonstrated feature and serves them,
+without a token, at `GET /demo/runs?skill=<slug>`. They are kept in memory only:
+a restart empties the lists, and they fill again as the API is used.
+
+| `skill` | What is recorded |
+|---|---|
+| `nestjs-rest-api` | Technician, job and scheduling requests that a token got through: method, route, property names (values only for `status`, `trade` and `limit`), status, and a count, job reference or technician status |
+| `prisma-postgres` | Each reseed by the simulator, with the rows written; once per start, the number of applied migrations and the last one |
+| `socketio-realtime` | Each connection, with the size of its snapshot, and each job status change sent on, with the number of sockets; not the positions |
+| `drive-time-scheduling` | Each search for slots (job, trade, duration; up to three proposals, as time and minutes of driving) and each booking, with its outcome |
+
+Requests without a valid token or lacking a scope, and refused connections, record
+nothing, and nor does any company outside `DEMO_COMPANIES`. Names a caller made up
+for a query or body property are only counted.
+
+No run holds a name: a technician appears as `technician <STATUS>`, a proposal as
+`08:05 UTC (5 min drive)`, and customer names and addresses are not put in at all.
+As a second line, e-mail addresses, phone numbers, street addresses and tokens are
+masked, and control and invisible formatting characters removed.
+
+A 4xx answer to a read-only token (one without `dispatch:write`, as the demo
+tokens are) is not recorded. A run with the same `input`, `output` and `result` as
+the newest one of its `skill` replaces it, with the new time.
+
+```json
+{
+  "skill": "drive-time-scheduling",
+  "runs": [
+    {
+      "at": "2026-12-24T10:00:00.000Z",
+      "input": "book FW-1014 10:00 UTC",
+      "output": "booked",
+      "duration_ms": 14,
+      "result": "ok"
+    }
+  ]
+}
+```
+
+Runs are listed newest first; `input` and `output` are at most 500 characters.
+`contracts/runs.schema.json` describes the response. An unknown `skill` answers
+400. The route counts against the general [rate limit](#rate-limits), is sent with
+`Cache-Control: no-store`, and a browser may call it from the origins in
+`CORS_ORIGINS`.
+
+## Events
+
+The API and the operations app tell each other of changes with signed HTTP
+requests. The scheme is the one all projects of the lab use:
+
+- the body is an envelope `{id, type, version, occurred_at, source, data}`;
+- `X-Fixwell-Event` is the `type`, `X-Fixwell-Delivery` a UUID new for every
+  attempt, `X-Fixwell-Timestamp` the time in Unix seconds;
+- `X-Fixwell-Signature` is `sha256=` and the lowercase hex HMAC-SHA256 of
+  `<timestamp>.<raw request body>`, with the shared secret of the direction;
+- the receiver compares in constant time, refuses a timestamp more than 300
+  seconds from its clock and deduplicates by the envelope's `id`.
+
+The JSON Schemas are [`contracts/job.assigned.json`](contracts/job.assigned.json)
+and
+[`contracts/job.status_changed.webhook.json`](contracts/job.status_changed.webhook.json).
+
+| Variable | Turns on |
+|---|---|
+| `INBOUND_HMAC_SECRET` | `POST /events/job-assigned`; without it the route answers 404 |
+| `OUTBOUND_HMAC_SECRET` and `OPS_APP_WEBHOOK_URL` | Sending `job.status_changed`; without them nothing is sent |
+
+Both secrets have at least 32 characters and no whitespace, and they must differ.
+The address takes no credentials or fragment and must be `https` in production.
+One of the last two without the other stops the start-up.
+
+### `job.assigned`, inbound
+
+```json
+{
+  "id": "5b0c8f2e-6a1d-4c39-9d7b-3f2a1e8c4d10",
+  "type": "job.assigned",
+  "version": 1,
+  "occurred_at": "2026-12-24T09:00:00Z",
+  "source": "ops-app",
+  "data": {
+    "company": "fixwell",
+    "job": {
+      "reference": "FW-3001",
+      "title": "Replace radiator valve",
+      "trade": "PLUMBING",
+      "customerName": "Petra Lindell",
+      "address": "9 Sorrel Bank, Northbay",
+      "lat": 38.241,
+      "lng": -122.648,
+      "durationMinutes": 60
+    },
+    "technician": { "email": "jonah.penrose@example.com" }
+  }
+}
+```
+
+With the API started with `INBOUND_HMAC_SECRET` and the same value in the shell:
+
+```sh
+BODY=$(cat test/fixtures/job-assigned.json)
+TS=$(date +%s)
+SIG=$(printf '%s.%s' "$TS" "$BODY" |
+  openssl dgst -sha256 -hmac "$INBOUND_HMAC_SECRET" | sed 's/^.* //')
+curl -X POST http://127.0.0.1:3040/events/job-assigned \
+  -H 'Content-Type: application/json' -H 'X-Fixwell-Event: job.assigned' \
+  -H "X-Fixwell-Delivery: $(uuidgen)" -H "X-Fixwell-Timestamp: $TS" \
+  -H "X-Fixwell-Signature: sha256=$SIG" --data-binary "$BODY"
+```
+
+The job is created, or its plan updated if the company already has the reference,
+and assigned to the technician, in one transaction and under the same rules as the
+REST routes. An existing job keeps its trade (another one is refused) and its
+customer name (the one sent is ignored). The technician's e-mail must match
+exactly, case included.
+
+| Status | Meaning |
+|---|---|
+| 200 | `{"status":"applied","jobId":"..."}` |
+| 200 | `status` is `duplicate`: this `id` was already answered 200; nothing changes |
+| 200 | `status` is `superseded`: a newer event about the job was applied; nothing changes |
+| 400 | Signed, but not a valid envelope or `data`, `occurred_at` more than 300 seconds ahead, or `X-Fixwell-Event` is not `type` |
+| 401 | Anything wrong before or with the signature or timestamp, a body over 64 kB or a compressed one included; always the same body |
+| 404 | Inbound events are off |
+| 409 | The job cannot be assigned: finished or under way, of another trade, or the technician lacks its trade |
+| 422 | Unknown company, or no technician of that company with that e-mail |
+| 429 | More than 60 a minute from one address |
+| 503 | The same `id` is being processed; send again after `Retry-After` seconds |
+
+An `id` answered 200 is remembered for 10 minutes. A refused or failed one is not:
+sent again, it is evaluated again.
+
+An event whose `occurred_at` is older than that of the last one applied for the
+same company and reference is `superseded`; an equal or newer one applies. Both
+memories are in the process, at most 10,000 entries each, the oldest dropped, and
+a restart forgets them. The order is also forgotten when the data is reseeded, and
+an event about a job that no longer exists applies as new. Nothing creates
+technicians.
+
+### With the simulator on
+
+The simulator works on every open job, including jobs the operations app sent, and
+its periodic reseed deletes them. Run it only where the data is the demo's own.
+
+### `job.status_changed`, outbound
+
+```json
+{
+  "id": "0b8a9c4e-2f6d-4f0a-8c53-1d7e5a9b3c21",
+  "type": "job.status_changed",
+  "version": 1,
+  "occurred_at": "2026-12-24T09:12:00.000Z",
+  "source": "dispatch-api",
+  "data": {
+    "company": "fixwell",
+    "job": {
+      "reference": "FW-3001",
+      "status": "EN_ROUTE",
+      "technicianEmail": "jonah.penrose@example.com"
+    }
+  }
+}
+```
+
+Sent for every company when a job is assigned or changes status through the REST
+routes of this API. Not sent: what the simulator changes, and the assignment an
+inbound `job.assigned` makes. A status change never waits for it.
+
+Events go one at a time. An attempt has 3 seconds and redirects are not followed.
+A 2xx is accepted; a 4xx other than 408 and 429 is final and the event is dropped;
+anything else is retried after 1, 5 and 25 seconds with the same `id` and body. The
+`id` is the event's; `X-Fixwell-Delivery` is new for every attempt. At most 200
+events wait, the oldest dropped first. The queue is in memory, so events can be
+lost; none is sent again.
+
 ## Authentication
 
 Send `Authorization: Bearer <token>`, where the token is a JWT signed with ES256.
@@ -373,7 +552,9 @@ to a minute. The counters live in the memory of the single API instance and star
 again when it restarts.
 
 `POST /demo/token` has its own limit of 10 a minute on top of these, and
-`GET /jobs/{id}/slots`, which may cost routing calls, one of 20 a minute; the
+`GET /jobs/{id}/slots`, which may cost routing calls, one of 20 a minute.
+`POST /events/job-assigned` has one of 60 a minute, which replaces the budget for
+writes there and also counts bodies that cannot be read. The
 limits of the sockets are under [Live tracking](#connecting).
 
 Not counted here: the OpenAPI pages and their static files (`/docs`, `/docs-json`),
@@ -441,6 +622,9 @@ run outside Docker. No secret is stored in this repository.
 | `SIMULATOR_TICK_MS` | Milliseconds between updates, 200 to 10000, default `1000` |
 | `ROUTING_PROVIDER` | `fake` (an estimate, no server called) or `osrm`; default `fake` |
 | `ROUTING_API_URL` | Base URL of the OSRM-compatible API; required for `osrm` |
+| `INBOUND_HMAC_SECRET` | Secret of inbound [events](#events); empty turns them off |
+| `OUTBOUND_HMAC_SECRET` | Secret of outbound events; set with the address or not at all |
+| `OPS_APP_WEBHOOK_URL` | Where outbound events are posted |
 
 ## Deployment
 
@@ -470,7 +654,9 @@ user, with a read-only filesystem and a memory limit:
 
 Secrets live only in `/opt/fixwell/dispatch-api/.env` on the server:
 `POSTGRES_PASSWORD` and `APP_DB_PASSWORD` (required), `JWT_PUBLIC_KEY`,
-`JWT_ISSUER` and `JWT_AUDIENCE` (optional). `.env.example` describes them. Both
+`JWT_ISSUER` and `JWT_AUDIENCE` (optional), and `INBOUND_HMAC_SECRET`,
+`OUTBOUND_HMAC_SECRET` and `OPS_APP_WEBHOOK_URL` (optional, see
+[Events](#events)). `.env.example` describes them. Both
 passwords go into connection URLs and may only hold `A-Z a-z 0-9 . _ ~ -`. A
 change takes effect at the next deploy. `POSTGRES_PASSWORD` is only applied when
 the database is created: changing it later also needs the password changed in

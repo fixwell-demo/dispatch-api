@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fixwelldemo.com/contracts/job.status_changed.webhook.json",
+  "title": "job.status_changed",
+  "description": "Sent when a job is assigned or changes status through dispatch-api's REST routes, for every company. Not sent: what the simulator changes, and the assignment that an inbound `job.assigned` makes. This is the event between services; `job.status_changed.json` is the payload of the socket event. Owner: dispatch-api. Consumer: ops-app. Delivery: HTTP POST, `Content-Type: application/json`, body is this document as UTF-8 JSON, to the address dispatch-api is configured with (`OPS_APP_WEBHOOK_URL`). Headers: `X-Fixwell-Event: job.status_changed`; `X-Fixwell-Delivery: <uuid, new for every attempt>`; `X-Fixwell-Timestamp: <unix seconds, UTC>`; `X-Fixwell-Signature: sha256=<lowercase hex HMAC-SHA256 of the string \"<timestamp>.<raw request body>\" with the shared secret of the dispatch-api→ops-app pair>`. The receiver recomputes the signature over the raw bytes with a constant-time comparison, rejects a timestamp more than 300 seconds from its own clock, and treats `id` as an idempotency key. A 2xx answer means accepted. A 4xx answer other than 408 and 429 is final: the event is dropped. 408, 429, 5xx, a redirect (not followed) or no answer within 3 seconds is retried up to 3 times, after 1, 5 and 25 seconds, with the same `id` and body and a new delivery id and timestamp. The consumer answers 2xx for an `id` it has already processed. Events are sent one at a time from a queue in memory of at most 200: they can be lost when it overflows, when all attempts fail or at a restart, and nothing sends them again. All data is fictional. Draft written 2026-12-24.",
+  "type": "object",
+  "required": [
+    "id",
+    "type",
+    "version",
+    "occurred_at",
+    "source",
+    "data"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "Event id, unique per event, stable across retries.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "const": "job.status_changed"
+    },
+    "version": {
+      "description": "Schema version of `data`. Additive changes keep the number; a breaking change increments it.",
+      "const": 1
+    },
+    "occurred_at": {
+      "description": "When the job changed, ISO 8601 in UTC.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "const": "dispatch-api"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "company",
+        "job"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "company": {
+          "description": "The company's slug.",
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,40}$"
+        },
+        "job": {
+          "type": "object",
+          "required": [
+            "reference",
+            "status",
+            "technicianEmail"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "reference": {
+              "type": "string",
+              "pattern": "^[A-Z]{2,4}-\\d{3,6}$"
+            },
+            "status": {
+              "enum": [
+                "UNASSIGNED",
+                "ASSIGNED",
+                "EN_ROUTE",
+                "IN_PROGRESS",
+                "COMPLETED",
+                "CANCELLED"
+              ]
+            },
+            "technicianEmail": {
+              "description": "null when the job has no technician.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "email",
+              "maxLength": 254
+            }
+          }
+        }
+      }
+    }
+  }
+}
