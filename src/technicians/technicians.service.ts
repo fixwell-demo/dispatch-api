@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Paginated } from '../common/paginated.js';
+import { EventBus } from '../events/event-bus.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateTechnicianDto } from './dto/create-technician.dto.js';
@@ -14,10 +15,27 @@ import {
   type UpdateTechnicianDto,
 } from './dto/update-technician.dto.js';
 
+/** The order technicians are listed in. */
+const ORDER: Prisma.TechnicianOrderByWithRelationInput[] = [
+  { name: 'asc' },
+  { id: 'asc' },
+];
+
 /** Every query here filters by the caller's company. */
 @Injectable()
 export class TechniciansService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly events: EventBus,
+  ) {}
+
+  async listAll(companyId: string): Promise<TechnicianDto[]> {
+    const rows = await this.prisma.technician.findMany({
+      where: { companyId },
+      orderBy: ORDER,
+    });
+    return rows.map(toTechnicianDto);
+  }
 
   async list(
     companyId: string,
@@ -31,7 +49,7 @@ export class TechniciansService {
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.technician.findMany({
         where,
-        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        orderBy: ORDER,
         skip: offset,
         take: limit,
       }),
@@ -74,7 +92,16 @@ export class TechniciansService {
       });
       return toTechnicianDto(row);
     }
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Written first, to learn whether it changes anything.
+      const { count: changed } = await tx.technician.updateMany({
+        where: {
+          id,
+          companyId,
+          status: { in: MANUAL_STATUSES, not: status },
+        },
+        data: { status },
+      });
       // The condition is part of the write, on the row a job start also writes.
       const { count } = await tx.technician.updateMany({
         where: { id, companyId, status: { in: MANUAL_STATUSES } },
@@ -83,7 +110,18 @@ export class TechniciansService {
       const row = await tx.technician.findFirst({ where: { id, companyId } });
       if (!row) throw new NotFoundException('Not found');
       if (count === 0) throw new ConflictException('Technician is on a job');
-      return toTechnicianDto(row);
+      return { dto: toTechnicianDto(row), changed: changed > 0 };
     });
+    // After the commit only.
+    if (result.changed) {
+      const { dto } = result;
+      this.events.publish({
+        type: 'technician.status_changed',
+        companyId,
+        technician: { id: dto.id, status: dto.status },
+        at: dto.updatedAt,
+      });
+    }
+    return result.dto;
   }
 }

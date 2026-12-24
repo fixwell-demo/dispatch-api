@@ -1,4 +1,5 @@
 import { createPublicKey } from 'node:crypto';
+import { COMPANY_SLUG } from '../auth/company-slug.js';
 
 const NODE_ENVS = ['development', 'test', 'production'] as const;
 
@@ -17,6 +18,19 @@ export interface Env {
   RATE_LIMIT_WRITES_PER_MINUTE: number;
   /** Reverse proxies in front whose X-Forwarded-For entry is believed. */
   TRUST_PROXY_HOPS: number;
+  /** Whether visitors can get read-only tokens. */
+  DEMO_TOKENS_ENABLED: boolean;
+  /** The company slugs they can get them for. */
+  DEMO_COMPANIES: string[];
+  /** Concurrent sockets per client address. */
+  WS_MAX_CONNECTIONS_PER_IP: number;
+  /** Socket server connections of all client addresses together. */
+  WS_MAX_CONNECTIONS: number;
+  /** Whether the fictional technicians move and work by themselves. */
+  SIMULATOR_ENABLED: boolean;
+  /** Simulated seconds per real second. */
+  SIMULATOR_SPEED: number;
+  SIMULATOR_TICK_MS: number;
 }
 
 const isNodeEnv = (value: string): value is Env['NODE_ENV'] =>
@@ -77,6 +91,34 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     return value;
   };
 
+  const readBoolean = (name: keyof Env): boolean => {
+    const text = read(name) || 'false';
+    if (text !== 'true' && text !== 'false') {
+      errors.push(`${name} must be true or false`);
+    }
+    return text === 'true';
+  };
+
+  const readNumber = (
+    name: keyof Env,
+    fallback: number,
+    min: number,
+    max: number,
+  ): number => {
+    const text = read(name) || String(fallback);
+    const value = Number(text);
+    if (!/^\d+(\.\d+)?$/.test(text) || value < min || value > max) {
+      errors.push(`${name} must be a number from ${min} to ${max}`);
+    }
+    return value;
+  };
+
+  const readList = (name: keyof Env, fallback = ''): string[] =>
+    (read(name) || fallback)
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+
   // Fail closed: development behaviour has to be asked for.
   const nodeEnv = read('NODE_ENV') || 'production';
   if (!isNodeEnv(nodeEnv)) {
@@ -92,10 +134,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     );
   }
 
-  const origins = read('CORS_ORIGINS')
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean);
+  const origins = readList('CORS_ORIGINS');
   if (!origins.every(isHttpOrigin)) {
     errors.push(
       'CORS_ORIGINS must be a comma-separated list of http(s) origins (scheme://host[:port])',
@@ -121,6 +160,20 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   );
   const proxyHops = readInteger('TRUST_PROXY_HOPS', 0, 0, 5);
 
+  const demoTokens = readBoolean('DEMO_TOKENS_ENABLED');
+  const demoCompanies = readList('DEMO_COMPANIES', 'fixwell,harbourline');
+  if (
+    demoCompanies.length === 0 ||
+    !demoCompanies.every((slug) => COMPANY_SLUG.test(slug))
+  ) {
+    errors.push('DEMO_COMPANIES must be a comma-separated list of slugs');
+  }
+  const socketsPerIp = readInteger('WS_MAX_CONNECTIONS_PER_IP', 10, 1, 1000);
+  const maxSockets = readInteger('WS_MAX_CONNECTIONS', 500, 10, 100_000);
+  const simulatorEnabled = readBoolean('SIMULATOR_ENABLED');
+  const simulatorSpeed = readNumber('SIMULATOR_SPEED', 12, 1, 600);
+  const simulatorTickMs = readInteger('SIMULATOR_TICK_MS', 1000, 200, 10_000);
+
   if (errors.length > 0 || !isNodeEnv(nodeEnv)) {
     throw new Error(`Invalid environment: ${errors.join('; ')}`);
   }
@@ -136,5 +189,12 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     RATE_LIMIT_PER_MINUTE: perMinute,
     RATE_LIMIT_WRITES_PER_MINUTE: writesPerMinute,
     TRUST_PROXY_HOPS: proxyHops,
+    DEMO_TOKENS_ENABLED: demoTokens,
+    DEMO_COMPANIES: demoCompanies,
+    WS_MAX_CONNECTIONS_PER_IP: socketsPerIp,
+    WS_MAX_CONNECTIONS: maxSockets,
+    SIMULATOR_ENABLED: simulatorEnabled,
+    SIMULATOR_SPEED: simulatorSpeed,
+    SIMULATOR_TICK_MS: simulatorTickMs,
   };
 }

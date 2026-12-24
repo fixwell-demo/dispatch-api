@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Paginated } from '../common/paginated.js';
+import { EventBus } from '../events/event-bus.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { JobStatus, TechnicianStatus } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -25,7 +26,15 @@ const include = {
   technician: { select: { id: true, name: true } },
 } satisfies Prisma.JobInclude;
 
-const FINISHED: JobStatus[] = [JobStatus.COMPLETED, JobStatus.CANCELLED];
+const FINISHED_STATUSES: JobStatus[] = [
+  JobStatus.COMPLETED,
+  JobStatus.CANCELLED,
+];
+/** The order jobs are listed in. */
+const JOB_ORDER: Prisma.JobOrderByWithRelationInput[] = [
+  { scheduledStart: { sort: 'asc', nulls: 'last' } },
+  { reference: 'asc' },
+];
 const ASSIGNABLE: JobStatus[] = [JobStatus.UNASSIGNED, JobStatus.ASSIGNED];
 
 const MISSING_TRADE = 'Technician does not have the required trade';
@@ -54,7 +63,10 @@ const statusConflict = (current: JobStatus, target: JobStatus) =>
  */
 @Injectable()
 export class JobsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly events: EventBus,
+  ) {}
 
   async list(
     companyId: string,
@@ -73,16 +85,23 @@ export class JobsService {
       this.prisma.job.findMany({
         where,
         include,
-        orderBy: [
-          { scheduledStart: { sort: 'asc', nulls: 'last' } },
-          { reference: 'asc' },
-        ],
+        orderBy: JOB_ORDER,
         skip: offset,
         take: limit,
       }),
       this.prisma.job.count({ where }),
     ]);
     return { data: rows.map(toJobDto), total, limit, offset };
+  }
+
+  /** Every job still open or waiting, in the order of the list. */
+  async listUnfinished(companyId: string): Promise<JobDto[]> {
+    const rows = await this.prisma.job.findMany({
+      where: { companyId, status: { notIn: FINISHED_STATUSES } },
+      include,
+      orderBy: JOB_ORDER,
+    });
+    return rows.map(toJobDto);
   }
 
   async get(companyId: string, id: string): Promise<JobDto> {
@@ -118,7 +137,7 @@ export class JobsService {
     const { title, address, lat, lng, scheduledStart, durationMinutes } = dto;
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.job.updateMany({
-        where: { id, companyId, status: { notIn: FINISHED } },
+        where: { id, companyId, status: { notIn: FINISHED_STATUSES } },
         data: {
           title,
           address,
@@ -139,14 +158,20 @@ export class JobsService {
     });
   }
 
+  /**
+   * `onlyIfUnassigned` refuses to reassign: for a caller that must not replace
+   * an assignment made since it last looked.
+   */
   async assign(
     companyId: string,
     id: string,
     technicianId: string,
+    { onlyIfUnassigned = false }: { onlyIfUnassigned?: boolean } = {},
   ): Promise<JobDto> {
-    return this.prisma.$transaction(async (tx) => {
+    const from = onlyIfUnassigned ? [JobStatus.UNASSIGNED] : ASSIGNABLE;
+    const assigned = await this.prisma.$transaction(async (tx) => {
       const job = await this.find(tx, companyId, id);
-      if (!ASSIGNABLE.includes(job.status)) throw notAssignable();
+      if (!from.includes(job.status)) throw notAssignable();
       const technician = await tx.technician.findFirst({
         where: { id: technicianId, companyId },
         select: { trades: true },
@@ -157,13 +182,15 @@ export class JobsService {
         throw new ConflictException(MISSING_TRADE);
       }
       const { count } = await tx.job.updateMany({
-        where: { id, companyId, status: { in: ASSIGNABLE } },
+        where: { id, companyId, status: { in: from } },
         data: { technicianId, status: JobStatus.ASSIGNED },
       });
       // The job moved on after the read above.
       if (count === 0) throw notAssignable();
       return toJobDto(await this.find(tx, companyId, id));
     });
+    this.publishStatus(companyId, assigned);
+    return assigned;
   }
 
   async changeStatus(
@@ -171,7 +198,7 @@ export class JobsService {
     id: string,
     status: JobStatus,
   ): Promise<JobDto> {
-    return this.prisma.$transaction(async (tx) => {
+    const { changed, moved } = await this.prisma.$transaction(async (tx) => {
       const { status: from } = await this.find(tx, companyId, id);
       if (!canTransition(from, status)) throw statusConflict(from, status);
       // Only from the status just read: the technician rule depends on it.
@@ -183,23 +210,29 @@ export class JobsService {
       const job = await this.find(tx, companyId, id);
       if (count === 0) throw statusConflict(job.status, status);
       const technicianStatus = technicianStatusFor(from, status);
+      /** The technician's new status, when this changes it. */
+      let moved: { id: string; status: TechnicianStatus } | undefined;
       if (technicianStatus && job.technician) {
         // Setting off needs a free technician who still has the trade. The
         // conditions are part of the write, and throwing takes the job change
         // back.
         const starting = status === JobStatus.EN_ROUTE;
         const technician = { id: job.technician.id, companyId };
-        const moved = await tx.technician.updateMany({
+        const written = await tx.technician.updateMany({
           where: starting
             ? {
                 ...technician,
                 status: TechnicianStatus.AVAILABLE,
                 trades: { has: job.trade },
               }
-            : technician,
+            : // So that the count says whether anything changed.
+              { ...technician, status: { not: technicianStatus } },
           data: { status: technicianStatus },
         });
-        if (starting && moved.count === 0) {
+        if (written.count > 0) {
+          moved = { id: technician.id, status: technicianStatus };
+        }
+        if (starting && written.count === 0) {
           // Only to say which of the two it was.
           const current = await tx.technician.findFirst({
             where: technician,
@@ -212,7 +245,28 @@ export class JobsService {
           );
         }
       }
-      return toJobDto(job);
+      return { changed: toJobDto(job), moved };
+    });
+    this.publishStatus(companyId, changed);
+    if (moved) {
+      this.events.publish({
+        type: 'technician.status_changed',
+        companyId,
+        technician: moved,
+        at: changed.updatedAt,
+      });
+    }
+    return changed;
+  }
+
+  /** After the commit only: a rolled back change must not be announced. */
+  private publishStatus(companyId: string, job: JobDto): void {
+    const { id, reference, status, technician } = job;
+    this.events.publish({
+      type: 'job.status_changed',
+      companyId,
+      job: { id, reference, status, technicianId: technician?.id ?? null },
+      at: job.updatedAt,
     });
   }
 

@@ -15,13 +15,47 @@ describe('validateEnv', () => {
       RATE_LIMIT_PER_MINUTE: 120,
       RATE_LIMIT_WRITES_PER_MINUTE: 30,
       TRUST_PROXY_HOPS: 0,
+      DEMO_TOKENS_ENABLED: false,
+      DEMO_COMPANIES: ['fixwell', 'harbourline'],
+      WS_MAX_CONNECTIONS_PER_IP: 10,
+      WS_MAX_CONNECTIONS: 500,
+      SIMULATOR_ENABLED: false,
+      SIMULATOR_SPEED: 12,
+      SIMULATOR_TICK_MS: 1000,
     });
+  });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['', false],
+  ])('reads SIMULATOR_ENABLED=%j as %s', (value, expected) => {
+    const env = validateEnv({ DATABASE_URL, SIMULATOR_ENABLED: value });
+    expect(env.SIMULATOR_ENABLED).toBe(expected);
+  });
+
+  it('refuses SIMULATOR_ENABLED=yes', () => {
+    expect(() =>
+      validateEnv({ DATABASE_URL, SIMULATOR_ENABLED: 'yes' }),
+    ).toThrow('SIMULATOR_ENABLED');
+  });
+
+  it('takes SIMULATOR_SPEED from 1 to 600, decimals included', () => {
+    const parse = (value: string) =>
+      validateEnv({ DATABASE_URL, SIMULATOR_SPEED: value }).SIMULATOR_SPEED;
+    expect([parse('1'), parse('2.5'), parse('600')]).toEqual([1, 2.5, 600]);
+    for (const bad of ['0', '0.5', '601', '-1', '1e2', 'fast', ' 2', '.5']) {
+      expect(() => parse(bad)).toThrow('SIMULATOR_SPEED');
+    }
   });
 
   it.each([
     ['RATE_LIMIT_PER_MINUTE', 1, 100000, 120],
     ['RATE_LIMIT_WRITES_PER_MINUTE', 1, 100000, 30],
     ['TRUST_PROXY_HOPS', 0, 5, 0],
+    ['WS_MAX_CONNECTIONS_PER_IP', 1, 1000, 10],
+    ['WS_MAX_CONNECTIONS', 10, 100000, 500],
+    ['SIMULATOR_TICK_MS', 200, 10000, 1000],
   ] as const)(
     'takes %s from %i to %i, default %i',
     (name, min, max, fallback) => {
@@ -33,6 +67,38 @@ describe('validateEnv', () => {
       for (const bad of [min - 1, max + 1, '1.5', '1e3', ' 2', 'true']) {
         expect(() => parse(String(bad))).toThrow(name);
       }
+    },
+  );
+
+  it.each([
+    ['true', true],
+    ['false', false],
+    ['', false],
+  ])('reads DEMO_TOKENS_ENABLED=%j as %s', (value, expected) => {
+    const env = validateEnv({ DATABASE_URL, DEMO_TOKENS_ENABLED: value });
+    expect(env.DEMO_TOKENS_ENABLED).toBe(expected);
+  });
+
+  it.each(['1', 'yes', 'TRUE', ' true'])(
+    'refuses DEMO_TOKENS_ENABLED=%j',
+    (value) => {
+      expect(() =>
+        validateEnv({ DATABASE_URL, DEMO_TOKENS_ENABLED: value }),
+      ).toThrow('DEMO_TOKENS_ENABLED');
+    },
+  );
+
+  it('reads DEMO_COMPANIES as a list of slugs', () => {
+    const env = validateEnv({ DATABASE_URL, DEMO_COMPANIES: ' a-1 , b,' });
+    expect(env.DEMO_COMPANIES).toEqual(['a-1', 'b']);
+  });
+
+  it.each(['Fixwell', 'a b', ',', 'a'.repeat(41)])(
+    'refuses DEMO_COMPANIES=%j',
+    (value) => {
+      expect(() =>
+        validateEnv({ DATABASE_URL, DEMO_COMPANIES: value }),
+      ).toThrow('DEMO_COMPANIES');
     },
   );
 

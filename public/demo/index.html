@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Fixwell dispatch</title>
+    <!-- No icon: without this the browser asks for /favicon.ico. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/demo/vendor/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="/demo/styles.css" />
+    <script src="/socket.io/socket.io.js" defer></script>
+    <script src="/demo/app.js" type="module"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div>
+        <h1>Fixwell dispatch</h1>
+        <p class="notice">Fictional company, demo data</p>
+      </div>
+      <div class="companies" role="group" aria-label="Company">
+        <button type="button" data-company="fixwell" aria-pressed="true">
+          Fixwell Home Services
+        </button>
+        <button type="button" data-company="harbourline" aria-pressed="false">
+          Harbourline Repairs
+        </button>
+      </div>
+      <div class="connection" aria-live="polite">
+        <span id="state" data-testid="connection-state" data-state="connecting"
+          >Connecting</span
+        >
+        <span id="message"></span>
+        <span id="reset-notice" hidden>Demo data was reset</span>
+      </div>
+    </header>
+
+    <noscript>
+      <p class="noscript">
+        This page needs JavaScript to show the technicians moving. The API is
+        described at <a href="/docs">/docs</a>.
+      </p>
+    </noscript>
+
+    <main>
+      <section class="map-panel" aria-label="Map">
+        <div
+          id="map"
+          role="region"
+          aria-label="Map of technician positions"
+        ></div>
+        <ul class="legend" aria-label="Map markers">
+          <li><span class="shape" data-status="AVAILABLE"></span>Available</li>
+          <li><span class="shape" data-status="EN_ROUTE"></span>En route</li>
+          <li><span class="shape" data-status="ON_JOB"></span>On job</li>
+          <li><span class="shape" data-status="OFF_DUTY"></span>Off duty</li>
+        </ul>
+      </section>
+
+      <div class="side">
+        <section class="panel" aria-labelledby="technicians-title">
+          <h2 id="technicians-title">Technicians</h2>
+          <ul id="technicians"></ul>
+        </section>
+        <section class="panel" aria-labelledby="activity-title">
+          <h2 id="activity-title">Latest job changes</h2>
+          <ol id="activity"></ol>
+          <p class="empty">No changes yet.</p>
+        </section>
+      </div>
+    </main>
+
+    <footer>
+      <p>
+        Positions are arbitrary grid points on a real road network, not
+        addresses of real people or businesses.
+      </p>
+      <p>Map images are loaded from OpenStreetMap's servers.</p>
+      <p class="links">
+        <a class="action" href="/docs">API documentation</a>
+        <a class="action" href="https://github.com/fixwell-demo/dispatch-api">
+          Source code
+        </a>
+      </p>
+    </footer>
+  </body>
+</html>

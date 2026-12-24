@@ -67,6 +67,18 @@ services:
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-}
       RATE_LIMIT_WRITES_PER_MINUTE: ${RATE_LIMIT_WRITES_PER_MINUTE:-}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-}
+      # On for local use; the API itself leaves them off unless asked.
+      DEMO_TOKENS_ENABLED: ${DEMO_TOKENS_ENABLED:-true}
+      # Empty means the defaults: fixwell,harbourline, 10 and 500.
+      DEMO_COMPANIES: ${DEMO_COMPANIES:-}
+      WS_MAX_CONNECTIONS_PER_IP: ${WS_MAX_CONNECTIONS_PER_IP:-}
+      WS_MAX_CONNECTIONS: ${WS_MAX_CONNECTIONS:-}
+      # On for local use: the technicians move, and the data is reseeded when
+      # their work is done. Off unless asked in the API itself.
+      SIMULATOR_ENABLED: ${SIMULATOR_ENABLED:-true}
+      # Empty means the defaults: 12 and 1000.
+      SIMULATOR_SPEED: ${SIMULATOR_SPEED:-}
+      SIMULATOR_TICK_MS: ${SIMULATOR_TICK_MS:-}
     ports:
       - '127.0.0.1:${API_PORT:-3040}:3000'
     depends_on:
